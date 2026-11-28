@@ -330,7 +330,49 @@ function contasFixas(lancs, fixos, hoje){
   }).sort((a, b) => (a.fim - b.fim) || String(a.proximo || '9').localeCompare(String(b.proximo || '9')));
 }
 
-const Nucleo = {CATEGORIAS, LINHAS, LINHA_DA, TIPOS, linhasDoPdf, lerLinhas, separar, comIds, norm, titulo, classificar, regraPara, montar, resultado, contasFixas, addMeses};
+/* Previsão de caixa (caixa pela caixinha): o caixa da Fortal é a caixinha mais a conta. Parte desse saldo, no dia do
+   último extrato, soma a parte da empresa do que está programado para entrar (lançamentos do motor) e tira a despesa
+   de um mês típico: em cada linha de despesa, o valor do meio dos três últimos meses completos (com dois, a média;
+   com um, ele). No mês de hoje sai só o que falta do típico; o que foi recebido depois do último extrato entra nele.
+   Repasse a corretor, retiradas dos sócios e caixinha não são despesa. Puro: não lê tela nem banco. */
+const LINHAS_DESPESA = LINHAS.slice(10, 21).map(l => l[0]);
+const fimDoMes = m => { const [a, b] = m.split('-').map(Number); return `${m}-${pad2(new Date(Date.UTC(a, b, 0)).getUTCDate())}`; };
+function projecao(M, inst, hoje, n = 6){
+  if(!M || M.saldoConta == null || !M.ultimoDia) return {falta: 'extrato'};
+  if(!M.caixinha) return {falta: 'caixinha'};
+  const mesHoje = String(hoje).slice(0, 7);
+  const inicio = M.cfg && M.cfg.inicio && M.cfg.inicio.data ? M.cfg.inicio.data : '';
+  const gasto = {}; // centavos por mês e linha (positivo = saiu)
+  (M.lancs || []).forEach(x => { if(!LINHAS_DESPESA.includes(x.linha)) return; const m = x.data.slice(0, 7); const o = gasto[m] = gasto[m] || {}; o[x.linha] = (o[x.linha] || 0) - cent(x.sinal); });
+  const comMov = [...new Set((M.lancs || []).map(x => x.data.slice(0, 7)))].sort();
+  const completos = comMov.filter(m => m < mesHoje && (!inicio || inicio <= m + '-01') && M.ultimoDia >= fimDoMes(m)).slice(-3);
+  if(!completos.length) return {falta: 'meses'};
+  const doMeio = v => { const s = v.slice().sort((a, b) => a - b); return s.length === 3 ? s[1] : s.reduce((a, x) => a + x, 0) / s.length; };
+  const linhas = LINHAS_DESPESA.map(rot => { const v = completos.map(m => (gasto[m] || {})[rot] || 0); return {rot, v: v.map(x => x / 100), tipico: Math.round(doMeio(v)) / 100}; });
+  const total = Math.max(0, Math.round(linhas.reduce((a, l) => a + l.tipico * 100, 0)) / 100);
+  const gastoNoMes = Math.round(Object.values(gasto[mesHoje] || {}).reduce((a, x) => a + x, 0)) / 100;
+  const r2 = v => Math.round(v * 100) / 100;
+  const emp = p => Number(p.empresa) || 0;
+  const lista = Array.isArray(inst) ? inst : [];
+  const recebidoDepois = r2(lista.filter(p => p.pago && p.dataPago && p.dataPago > M.ultimoDia).reduce((a, p) => a + emp(p), 0));
+  const entra = {};
+  lista.filter(p => !p.pago && (p.status === 'pendente' || p.status === 'semana') && p.dataRecebimento).forEach(p => { const k = p.dataRecebimento.slice(0, 7); entra[k] = (entra[k] || 0) + emp(p); });
+  const partida = r2(Number(M.saldoConta) + Number(M.caixinha.estimada || 0));
+  let saldo = partida;
+  const meses = Array.from({length: n}, (_, i) => {
+    const mes = addMeses(mesHoje + '-01', i).slice(0, 7);
+    const e = r2((entra[mes] || 0) + (i === 0 ? recebidoDepois : 0));
+    const s = i === 0 ? r2(Math.max(0, total - gastoNoMes)) : total;
+    const comeca = saldo; saldo = r2(comeca + e - s);
+    return {mes, comeca, entra: e, sai: s, termina: saldo};
+  });
+  const neg = meses.findIndex(m => m.termina < 0);
+  return {partida, dataSaldo: M.ultimoDia, caixinha: r2(Number(M.caixinha.estimada || 0)), conta: r2(Number(M.saldoConta)), dataCaixinha: M.caixinha.data || '',
+    meses, tipico: {total, meses: completos, linhas}, gastoNoMes, recebidoDepois,
+    cobreAte: neg === -1 ? meses[meses.length - 1].mes : neg === 0 ? null : meses[neg - 1].mes, semFalta: neg === -1, sobra: meses[meses.length - 1].termina};
+}
+
+const Nucleo = {CATEGORIAS, LINHAS, LINHA_DA, TIPOS, linhasDoPdf, lerLinhas, separar, comIds, norm, titulo, classificar, regraPara, montar, resultado, contasFixas, addMeses, projecao};
 if(typeof module === 'object' && module.exports){ module.exports = Nucleo; return; }
 raiz.RadarCaixaNucleo = Nucleo;
 
@@ -435,8 +477,11 @@ function kpisHtml(R, ano, p){
   const res = L('Resultado operacional'), rec = L('Receita de intermediação'), soc = -L('Sócios (retiradas menos aportes)');
   const disp = (M.saldoConta || 0) + (cx ? cx.estimada : 0);
   const venc = M.fixos.filter(f => f.nivel === 'crit');
+  // o caixa da Fortal é a caixinha mais a conta; o previsto para o fim do mês seguinte vem da mesma previsão da Visão geral
+  const P = cx && M.saldoConta != null ? projecao(M, instDoRadar(), E.ctx.hoje) : null;
+  const prev = P && P.meses ? ` Previsto para o fim de ${MES3[+P.meses[1].mes.slice(5, 7) - 1]}/${P.meses[1].mes.slice(2, 4)}: ${R0(P.meses[1].termina)}.` : '';
   return `<div class="kpis">
-    <div class="kpi"><div class="label">Disponível agora</div><div class="kpi-value tn">${M.saldoConta == null ? '—' : R0(disp)}</div><div class="delta">${M.saldoConta == null ? 'Importe um extrato para ver o saldo.' : `Conta ${R2(M.saldoConta)} em ${dBR(M.ultimoDia)} · ${cx ? `caixinha ${R0(cx.estimada)}, estimada a partir de ${dBR(cx.data)}` : 'caixinha não informada'}`}</div>${p ? '<button class="btn sm ghost cx-kbtn" type="button" data-cx="caixinha">Atualizar a caixinha</button>' : ''}</div>
+    <div class="kpi"><div class="label">Caixa da empresa</div><div class="kpi-value tn">${M.saldoConta == null ? '—' : R0(disp)}</div><div class="delta">${M.saldoConta == null ? 'Importe um extrato para ver o saldo.' : cx ? `Caixinha ${R0(cx.estimada)} e conta ${R2(M.saldoConta)}, em ${dBR(M.ultimoDia)}${cx.data < M.ultimoDia ? ` (caixinha estimada a partir de ${dBR(cx.data)})` : ''}.${prev}` : `Conta ${R2(M.saldoConta)} em ${dBR(M.ultimoDia)} · caixinha não informada`}</div>${p ? '<button class="btn sm ghost cx-kbtn" type="button" data-cx="caixinha">Atualizar a caixinha</button>' : ''}</div>
     <div class="kpi"><div class="label">Resultado operacional ${ano}</div><div class="kpi-value tn">${R0(res)}</div><div class="delta">Receita de intermediação ${R0(rec)}${rec > 0 ? ` · margem de ${(res / rec * 100).toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1})}%` : ''}</div></div>
     <div class="kpi"><div class="label">Retiradas dos sócios ${ano}</div><div class="kpi-value tn">${R0(soc)}</div><div class="delta">${res > 0 ? `${Math.round(soc / res * 100)}% do resultado operacional` : 'Retiradas menos aportes'}</div></div>
     <div class="kpi ${venc.length ? 'crit' : ''}"><div class="label">Contas que não apareceram</div><div class="kpi-value tn" style="${venc.length ? 'color:var(--crit)' : ''}">${venc.length}</div><div class="delta">${venc.length ? h(venc.slice(0, 3).map(f => f.n).join(', ')) + (venc.length > 3 ? '…' : '') : 'As contas fixas estão em dia.'}</div></div>
@@ -799,7 +844,11 @@ async function resumo(fonte, hoje, ano){
 }
 /* O caixa montado inteiro, para o resumo da Visão geral (painel.js) somar qualquer trecho de dias. Só leitura. */
 const modelo = (fonte, hoje) => garantir(fonte, hoje);
+/* Lançamentos do motor do Radar (a mesma lista das telas), para a previsão de caixa. */
+function instDoRadar(){ const t = raiz.RadarTelas; if(!t || !t.motor || typeof t.vendas !== 'function') return []; const out = []; t.vendas().forEach(s => t.motor.schedule(s).list.forEach(p => out.push(p))); return out; }
+/* Previsão de caixa (Visão geral e aba Caixa): o caixa montado com os lançamentos do motor. Só leitura. */
+async function previsao(fonte, hoje, inst){ const M = await garantir(fonte, hoje); return M ? projecao(M, Array.isArray(inst) ? inst : instDoRadar(), hoje) : null; }
 
-raiz.RadarCaixa = {abrir, resumo, modelo};
+raiz.RadarCaixa = {abrir, resumo, modelo, previsao};
 
 })(typeof window !== 'undefined' ? window : globalThis);

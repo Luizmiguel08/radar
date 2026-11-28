@@ -331,7 +331,7 @@ function desenhar(){
     const fimAno = M.ultimoDia && M.ultimoDia.startsWith(anoS) ? M.ultimoDia : `${anoS}-12-31`;
     const KA = caixaEntre(M, `${anoS}-01-01`, fimAno);
     caixa = `<div class="rp-bloco"><h3>Caixa</h3>`
-      + `<button type="button" class="rp-kv" data-ir="caixa"><span class="k">Disponível agora</span><span class="v">${M.saldoConta == null ? '–' : curto(disp)}</span><span class="d">${M.saldoConta == null ? 'importe um extrato para ver o saldo' : `conta ${curto(M.saldoConta)} em ${dm(M.ultimoDia)}${M.caixinha ? ` · caixinha ${curto(M.caixinha.estimada)}` : ''}`}</span></button>`
+      + `<button type="button" class="rp-kv" data-ir="caixa"><span class="k">Caixa da empresa</span><span class="v">${M.saldoConta == null ? '–' : curto(disp)}</span><span class="d">${M.saldoConta == null ? 'importe um extrato para ver o saldo' : M.caixinha ? `caixinha ${curto(M.caixinha.estimada)} e conta ${curto(M.saldoConta)}, em ${dm(M.ultimoDia)}` : `conta ${curto(M.saldoConta)} em ${dm(M.ultimoDia)} · caixinha não informada`}</span></button>`
       + `<button type="button" class="rp-kv" data-ir="caixa"><span class="k">Retiradas dos sócios em ${anoS}</span><span class="v">${curto(KA.socios)}</span><span class="d">${KA.resultado > 0 ? `${pct(KA.socios, KA.resultado, 0)} do resultado operacional do ano (${curto(KA.resultado)})` : 'retiradas menos aportes'}</span></button>`
       + `</div>`;
   }

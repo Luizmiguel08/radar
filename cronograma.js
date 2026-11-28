@@ -7,6 +7,8 @@
      (por exemplo, a lista do mês de uma construtora), cada uma na data de vencimento ou todas numa data.
    - No detalhe da venda, "Cronograma da construtora" grava as datas e os valores que a construtora programou
      no portal (campo programado da venda); o motor usa esse cronograma no lugar da entrada e das parcelas.
+     O primeiro pagamento fica em Cliente já pagou quando a entrada está paga; os outros, enquanto não vencem,
+     ficam em Parcela a vencer com a etiqueta "Programado" (a data é a do portal, não a do cliente).
    - Período só pelo "Período rápido" (com datas livres dentro dele).
    - Corretores e construtoras: vários de uma vez (caixas de marcar com busca e a conta de cada um na situação
      aberta), com as mesmas classes .msel do filtro das Vendas cadastradas (CSS no index.html).
@@ -55,7 +57,7 @@ const BALDES = [
   {id: 'cliente', rot: 'Sem confirmação', dica: 'parcela vencida, ninguém confirmou se o cliente pagou', um: 'parcela', varios: 'parcelas'},
   {id: 'aguardando', rot: 'Aguardando entrada', dica: 'começa quando o cliente pagar a entrada', um: 'venda', varios: 'vendas'},
   {id: 'pago', rot: 'Cliente já pagou', dica: 'só falta a construtora repassar', um: 'lançamento', varios: 'lançamentos'},
-  {id: 'avencer', rot: 'Parcela a vencer', dica: 'depende do cliente pagar', um: 'parcela', varios: 'parcelas'},
+  {id: 'avencer', rot: 'Parcela a vencer', dica: 'depende do cliente pagar ou da data programada', um: 'parcela', varios: 'parcelas'},
   {id: 'recebido', rot: 'Recebido', dica: 'já caiu na conta', um: 'lançamento', varios: 'lançamentos'}
 ];
 const BALDE = Object.fromEntries(BALDES.map(b => [b.id, b]));
@@ -64,7 +66,7 @@ const ARECEBER = new Set(['pago', 'avencer']);
 BALDE.areceber = {id: 'areceber', rot: 'A receber', dica: 'cliente já pagou e parcelas a vencer', um: 'lançamento', varios: 'lançamentos'};
 // marcar várias: só parcela de cliente ainda sem confirmação
 const MARCAVEL = new Set(['cliente', 'avencer']);
-const marcavel = it => MARCAVEL.has(it.b) && it.p.idx > 0 && !it.p.pago && !it.p.clientePagou;
+const marcavel = it => MARCAVEL.has(it.b) && it.p.idx > 0 && !it.p.pago && !it.p.clientePagou && !it.p.programado;
 const chave = it => it.s.id + '|' + it.p.idx;
 const FAIXAS = [
   {id: 'a', rot: 'até 7 dias', de: -Infinity, ate: 7},
@@ -74,7 +76,9 @@ const FAIXAS = [
 ];
 const faixaDe = d => (FAIXAS.find(f => d >= f.de && d <= f.ate) || FAIXAS[0]).id;
 const ATRASO = new Set(['atrasado', 'cliente', 'aguardando']);
-const baldeDe = p => p.pago ? 'recebido' : p.status === 'atrasado' ? 'atrasado' : p.status === 'cliente' ? 'cliente' : p.status === 'aguardando' ? 'aguardando' : p.clientePagou ? 'pago' : 'avencer';
+// pagamento do cronograma da construtora depois do primeiro, ainda não recebido: "Programado", em Parcela a vencer
+const programadoAberto = p => !!p.programado && p.idx > 0 && !p.pago;
+const baldeDe = p => p.pago ? 'recebido' : p.status === 'atrasado' ? 'atrasado' : p.status === 'cliente' ? 'cliente' : p.status === 'aguardando' ? 'aguardando' : programadoAberto(p) ? 'avencer' : p.clientePagou ? 'pago' : 'avencer';
 const prazoEntrada = cfg => { const n = Math.round(Number(cfg && cfg.prazoEntrada)); return n >= 1 && n <= 60 ? n : 7; };
 // a mesma régua da tela Entradas: data combinada, ou a data da entrada, ou a venda mais o prazo
 const vencEntrada = (s, hoje, P) => (s.entradaCombinada && s.entradaCombinada.data) || s.dataEntrada || addD(s.dataVenda || s.dataEntrada || hoje, P);
@@ -278,8 +282,9 @@ const CSS_CRONO = `
 .rc-foco dt{color:var(--ra-mut)} .rc-foco dd{margin:0;color:var(--ink);font-variant-numeric:tabular-nums}
 .rc-foco .bts{display:flex;gap:6px;flex-wrap:wrap}
 .rc-parc{width:100%;border-collapse:collapse;font-size:12.5px}
-.rc-parc th{font-size:11px;padding:6px 6px;text-align:left;letter-spacing:.02em}
-.rc-parc td{padding:6px 6px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;white-space:nowrap}
+.rc-parc th{font-size:11px;padding:6px 5px;text-align:left;letter-spacing:.02em}
+.rc-parc td{padding:6px 5px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;white-space:nowrap}
+.rc-parc .rc-tag{padding:3px 7px;gap:4px}
 .rc-parc td.r,.rc-parc th.r{text-align:right}
 .rc-parc tr.sel td{background:var(--blue-tint);font-weight:700}
 .rc-parc tr[data-idx]{cursor:pointer}
@@ -406,6 +411,8 @@ body.rc-ativo #sec-installments > :not(#raCrono){display:none!important}
 const estilo = document.createElement('style'); estilo.textContent = CSS_CRONO; document.head.appendChild(estilo);
 
 const tag = b => `<span class="rc-tag ${b}"><i></i>${esc(BALDE[b].rot)}</span>`;
+const TAG_PROG = '<span class="rc-tag avencer prog"><i></i>Programado</span>';
+const tagDe = it => it.b === 'avencer' && programadoAberto(it.p) ? TAG_PROG : tag(it.b);
 function aviso(msg){
   const t = $('toast'); if(!t) return;
   t.textContent = msg; t.classList.add('show'); clearTimeout(aviso.tm); aviso.tm = setTimeout(() => t.classList.remove('show'), 3200);
@@ -423,6 +430,7 @@ function principal(it, hoje){
   if(b === 'cliente') return {acao: 'clientePagou', rot: 'Cliente pagou'};
   if(b === 'aguardando') return {acao: 'entradaPaga', rot: 'Entrada paga'};
   if(b === 'pago' && p.dataRecebimento && p.dataRecebimento <= addD(segunda(hoje), 6)) return {acao: 'recebido', rot: 'Recebido'};
+  if(b === 'avencer' && p.programado) return p.dataRecebimento && p.dataRecebimento <= addD(segunda(hoje), 6) ? {acao: 'recebido', rot: 'Recebido'} : null;
   if(b === 'avencer' && p.idx > 0 && p.dataCliente && p.dataCliente <= addD(hoje, 7)) return {acao: 'clientePagou', rot: 'Cliente pagou'};
   return null;
 }
@@ -433,6 +441,7 @@ function quando(it, hoje){
   if(b === 'aguardando') return `<b>${dm(it.venc)}</b>${it.idade > 0 ? `<small class="atr">entrada venceu há ${pl(it.idade, 'dia', 'dias')}</small>` : it.idade === 0 ? '<small>entrada vence hoje</small>' : `<small>entrada vence em ${pl(-it.idade, 'dia', 'dias')}</small>`}`;
   if(b === 'recebido') return `<b>${dm(p.dataPago || p.dataCaixa)}</b><small class="ok">recebido</small>`;
   if(b === 'pago') return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b><small class="ok">${p.programado ? 'programado pela construtora' : (p.idx === 0 && !p.semEntrada ? 'entrada paga ' : 'cliente pagou ') + dm(p.dataClientePagou || p.dataCliente)}</small>`;
+  if(b === 'avencer' && p.programado) return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b><small>programado pela construtora</small>`;
   if(b === 'avencer') return `<b>${p.dataCliente ? dm(p.dataCliente) : 'sem data'}</b><small>${p.estimada ? 'previsão: +30 dias' : p.manual ? 'data ajustada' : p.dataRecebimento ? 'repasse ' + dm(p.dataRecebimento) : ''}</small>`;
   const sub = p.idx > 0 && p.clientePagou ? `<small class="ok">cliente pagou ${dm(p.dataClientePagou || p.dataCliente)}</small>`
     : p.estimada ? '<small>previsão: +30 dias</small>' : p.manual ? '<small>data ajustada</small>' : p.idx > 0 && p.dataCliente ? `<small>cliente paga ${dm(p.dataCliente)}</small>` : '';
@@ -453,7 +462,7 @@ function linha(it, hoje, tudo){
     + (ck ? `<div class="q ck"><label class="rc-ck"><input type="checkbox" data-ck${marcada ? ' checked' : ''} aria-label="${esc(`Marcar ${it.rotulo} de ${s.cliente || 'cliente'}`)}"></label><div>${quando(it, hoje)}</div></div>` : `<div class="q">${quando(it, hoje)}</div>`)
     + `<div class="cl"><button type="button" class="rc-nome" data-abrir>${esc(s.cliente || 'Sem nome')}</button><small>${quem(s)}</small></div>`
     + `<div class="tp">${tp}${agu ? `<small>comissão toda da venda</small>` : p.valorCliente ? `<small>${p.clientePagou ? 'cliente pagou' : 'cliente paga'} ${R2(p.valorCliente)}</small>` : ''}</div>`
-    + (tudo ? `<div class="st">${tag(b)}</div>` : '')
+    + (tudo ? `<div class="st">${tagDe(it)}</div>` : '')
     + `<div class="vl"><b>${R2(valor)}</b><small>${sub}</small></div>`
     + `<div class="ac">${a && !C.marcar ? `<button type="button" class="btn sm" data-acao="${a.acao}">${a.rot}</button>` : ''}</div>`
     + `</li>`;
@@ -469,6 +478,8 @@ function grupos(L, hoje){
     if(it.b === 'atrasado' || it.b === 'cliente'){ const f = FAIXAS.find(x => x.id === faixaDe(it.idade)); g = add(it.b + f.id, {a: 'Até 7 dias de atraso', b: 'De 8 a 30 dias de atraso', c: 'De 31 a 60 dias de atraso', d: 'Mais de 60 dias de atraso'}[f.id], 10 - FAIXAS.indexOf(f), 'atr'); }
     else if(it.b === 'aguardando') g = it.idade > 0 ? add('ag1', 'Entrada vencida', 1, 'atr') : add('ag2', 'Entrada no prazo', 2, '');
     else if(it.b === 'recebido'){ const k = (it.dref || '0000-00').slice(0, 7); g = add('r' + k, k === '0000-00' ? 'Sem data' : mesNome(k), -Number(k.replace('-', '')), '', true); }
+    // pagamento programado: o grupo é o mês em que a construtora programou pagar, não o da entrada do cliente
+    else if(it.b === 'avencer' && it.p.programado){ const d = it.p.dataRecebimento; if(!d) g = add('vz', 'Sem data', 9e9, ''); else { const k = d.slice(0, 7); g = add('vp' + k, `Programado pela construtora para ${MESES[Number(k.slice(5, 7)) - 1]} de ${k.slice(0, 4)}`, Number(k.replace('-', '')) + 0.5, '', true); } }
     else if(it.b === 'avencer'){ const d = it.p.dataCliente; if(!d) g = add('vz', 'Sem data', 9e9, ''); else { const k = d.slice(0, 7); g = add('v' + k, `Cliente paga em ${MESES[Number(k.slice(5, 7)) - 1]} de ${k.slice(0, 4)}`, Number(k.replace('-', '')), '', true); } }
     else {
       const d = it.p.dataRecebimento;
@@ -489,7 +500,7 @@ function grupos(L, hoje){
   lista.forEach(g => {
     if(g.cls === 'atr' || g.k === 'ag1') g.itens.sort((a, b) => b.idade - a.idade || b.p.comissao - a.p.comissao);
     else if(g.k[0] === 'r') g.itens.sort((a, b) => (b.dref || '').localeCompare(a.dref || ''));
-    else if(g.k[0] === 'v') g.itens.sort((a, b) => (a.p.dataCliente || '9').localeCompare(b.p.dataCliente || '9') || (a.s.cliente || '').localeCompare(b.s.cliente || ''));
+    else if(g.k[0] === 'v'){ const dv = it => (it.p.programado ? it.p.dataRecebimento : it.p.dataCliente) || '9'; g.itens.sort((a, b) => dv(a).localeCompare(dv(b)) || (a.s.cliente || '').localeCompare(b.s.cliente || '')); }
     else g.itens.sort((a, b) => (a.p.dataRecebimento || '9').localeCompare(b.p.dataRecebimento || '9') || (a.s.cliente || '').localeCompare(b.s.cliente || ''));
   });
   return lista;
@@ -815,7 +826,7 @@ function cronogramaConstrutora(id){
   const linha = (x, k) => `<div class="rc-lin"><span class="n">${k + 1}</span><input type="date" data-d value="${esc(x.data)}" aria-label="Data do pagamento ${k + 1}"><input type="number" step="0.01" min="0" data-v value="${esc(x.valor)}" aria-label="Valor do pagamento ${k + 1}" inputmode="decimal"><button type="button" class="x" data-rm aria-label="Tirar o pagamento ${k + 1}">×</button></div>`;
   const pintar = lista => {
     dlg.innerHTML = `<h2 id="rcProgTit">Cronograma da construtora</h2>`
-      + `<p>${esc(s.cliente || 'Venda')} · ${esc(s.construtora || '')}${s.unidade ? ' · un. ' + esc(s.unidade) : ''}. Copie do portal as datas e os valores que a construtora programou. Eles passam a valer no lugar do cálculo pela entrada e pelas parcelas, e aparecem em "Cliente já pagou".</p>`
+      + `<p>${esc(s.cliente || 'Venda')} · ${esc(s.construtora || '')}${s.unidade ? ' · un. ' + esc(s.unidade) : ''}. Copie do portal as datas e os valores que a construtora programou. Eles passam a valer no lugar do cálculo pela entrada e pelas parcelas. O primeiro entra em "Cliente já pagou" quando a entrada está paga; os outros ficam como "Programado" até a data.</p>`
       + `<div class="rc-cab-lin" aria-hidden="true"><span></span><span>Data do pagamento</span><span>Valor (R$)</span><span></span></div>`
       + `<div class="rc-linhas">${lista.map(linha).join('')}</div>`
       + `<div style="margin-top:8px"><button type="button" class="btn sm ghost" data-add>Adicionar pagamento</button></div>`
@@ -884,23 +895,26 @@ function painel(D){
       if(p.idx > 0 && !p.clientePagou && (!a || a.acao !== 'clientePagou')) bts.push(`<button type="button" class="btn sm" data-acao="clientePagou">Cliente pagou</button>`);
       if(it.b !== 'aguardando' && (!a || a.acao !== 'recebido')) bts.push(`<button type="button" class="btn sm" data-acao="recebido">Recebido</button>`);
       if(it.b === 'cliente') bts.push(`<button type="button" class="btn sm" data-acao="cobrado">Cobrado</button>`, `<button type="button" class="btn sm" data-acao="copiarMensagem">Copiar mensagem</button>`, `<button type="button" class="btn sm ghost" data-acao="adiar">Adiar</button>`);
-      if(p.idx > 0) bts.push(`<button type="button" class="btn sm ghost" data-acao="ajustarData">Ajustar data</button>`);
+      if(p.idx > 0 && !p.programado) bts.push(`<button type="button" class="btn sm ghost" data-acao="ajustarData">Ajustar data</button>`);
     } else bts.push(`<button type="button" class="btn sm ghost" data-acao="desfazer">Desfazer recebimento</button>`);
     const dl = [];
-    if(p.idx > 0 || p.semEntrada) dl.push(['Cliente paga', `${dmy(p.dataCliente)}${p.clientePagou ? ` · pagou ${dmy(p.dataClientePagou || p.dataCliente)}` : it.b === 'cliente' ? ` · venceu há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
+    // pagamento programado: a data é a do portal da construtora, não a do cliente
+    const prog = p.programado && p.idx > 0;
+    if(prog) dl.push(['Programado pela construtora', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
+    else if(p.idx > 0 || p.semEntrada) dl.push(['Cliente paga', `${dmy(p.dataCliente)}${p.clientePagou ? ` · pagou ${dmy(p.dataClientePagou || p.dataCliente)}` : it.b === 'cliente' ? ` · venceu há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
     else dl.push(['Entrada do cliente', `${R2(p.valorCliente)} · ${it.b === 'aguardando' ? (it.idade > 0 ? `venceu ${dmy(it.venc)}, há ${pl(it.idade, 'dia', 'dias')}` : `vence ${dmy(it.venc)}`) : 'paga'}`]);
-    dl.push(['Repasse previsto', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
+    if(!prog) dl.push(['Repasse previsto', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
     if(p.pago) dl.push(['Recebido em', dmy(p.dataPago || p.dataCaixa)]);
     dl.push(['Divisão', v.ceo || !p.corretor ? 'fica toda na empresa' : `empresa ${R2(p.empresa)} · corretor ${R2(p.corretor)}${p.pago ? (p.repassado ? ' (repassado)' : ' (falta repassar)') : ''}`]);
     const cb = (s.cobrancas || {})[p.idx];
     if(cb) dl.push(['Cobrança', `cobrado em ${dmy(cb.data)}${cb.quem ? ' por ' + esc(cb.quem) : ''}`]);
-    foco = `<div><h3>Lançamento selecionado</h3><div class="rc-foco"><div class="l1"><b>${esc(it.rotulo)}</b>${tag(it.b)}<span class="v">${R2(p.comissao)}</span></div><dl>${dl.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>${pode ? `<div class="bts">${bts.join('')}</div>` : ''}</div></div>`;
+    foco = `<div><h3>Lançamento selecionado</h3><div class="rc-foco"><div class="l1"><b>${esc(it.rotulo)}</b>${tagDe(it)}<span class="v">${R2(p.comissao)}</span></div><dl>${dl.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>${pode ? `<div class="bts">${bts.join('')}</div>` : ''}</div></div>`;
   }
   const curtoB = {atrasado: 'Atrasado', cliente: 'Sem confirm.', aguardando: 'Aguarda', pago: 'Já pagou', avencer: 'A vencer', recebido: 'Recebido'};
   const temProg = sc.list.some(x => x.programado);
   const btProg = podeAgir() && !sc.distrato ? `<button type="button" class="btn sm ghost" data-prog>${temProg ? 'Editar cronograma da construtora' : 'Cronograma da construtora'}</button>` : '';
   const parc = `<div><div class="rc-h3"><h3>Todas as parcelas</h3>${btProg}</div>${temProg ? '<p class="rc-prog-nota">Datas e valores programados pela construtora (portal).</p>' : ''}<div class="tscroll"><table class="rc-parc"><thead><tr><th>Lançamento</th><th>Cliente</th><th>Repasse</th><th class="r">Comissão</th><th>Situação</th></tr></thead><tbody>`
-    + v.itens.map(x => `<tr data-idx="${x.p.idx}" class="${x === it ? 'sel' : ''}"><td>${x.p.idx === 0 && !x.p.semEntrada ? 'Entrada' : esc(x.p.tipo)}</td><td>${dm(x.p.dataCliente)}</td><td>${x.p.pago ? dm(x.p.dataPago || x.p.dataCaixa) : dm(x.p.dataRecebimento)}</td><td class="r">${R2(x.p.comissao)}</td><td><span class="rc-tag ${x.b}"><i></i>${curtoB[x.b]}</span></td></tr>`).join('')
+    + v.itens.map(x => `<tr data-idx="${x.p.idx}" class="${x === it ? 'sel' : ''}"><td>${x.p.idx === 0 && !x.p.semEntrada ? 'Entrada' : esc(x.p.tipo)}</td><td>${x.p.programado && x.p.idx > 0 ? '–' : dm(x.p.dataCliente)}</td><td>${x.p.pago ? dm(x.p.dataPago || x.p.dataCaixa) : dm(x.p.dataRecebimento)}</td><td class="r">${R2(x.p.comissao)}</td><td>${tagDe(x) === TAG_PROG ? TAG_PROG : `<span class="rc-tag ${x.b}"><i></i>${curtoB[x.b]}</span>`}</td></tr>`).join('')
     + `</tbody></table></div>${sc.restante > 0.005 && sc.semParcela ? `<p class="rc-resumo" style="margin-top:8px">Faltam ${R2(sc.restante)} sem parcela definida.</p>` : ''}</div>`;
   const cobr = Object.entries(s.cobrancas || {}).map(([i, c]) => ({data: c.data || '', txt: `Cobrou o cliente pela ${i === '0' ? 'entrada' : 'parcela ' + i}`, quem: c.quem || ''}));
   const cont = (Array.isArray(s.entradaContatos) ? s.entradaContatos : []).map(c => ({data: c.data || '', txt: 'Contato sobre a entrada', quem: c.quem || ''}));

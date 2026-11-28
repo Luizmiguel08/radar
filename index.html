@@ -148,6 +148,19 @@ input,select{font:inherit}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--ink-2);flex-wrap:wrap}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .chart-wrap{position:relative;height:260px}
+#forecastTabela .fc-tab{margin-top:12px}
+.fc-tab table{width:100%;border-collapse:collapse;font-size:13px;min-width:540px}
+.fc-tab th,.fc-tab td{padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.fc-tab th{font-size:12px;font-weight:700;color:var(--muted)}
+.fc-tab th:first-child,.fc-tab td:first-child{text-align:left;color:var(--ink-2);position:sticky;left:0;background:var(--surface)}
+.fc-tab .r{text-align:right}
+.fc-tab tbody tr:hover td{background:var(--surface-2)}
+.fc-tab tr.fim td{font-weight:800;color:var(--ink);border-bottom:0}
+.fc-tab td.neg,.fc-tab tr.fim td.neg{color:var(--crit)}
+.legend i.ln{width:14px;height:3px;border-radius:2px;vertical-align:3px}
+#forecastNote details{margin:8px 0}
+#forecastNote summary{cursor:pointer;font-weight:700;color:var(--ink-2)}
+#forecastNote .fc-falta{display:block;margin-bottom:4px;color:var(--ink-2)}
 .chart-wrap.tall{height:300px}
 
 table{width:100%;border-collapse:collapse;font-size:13px}
@@ -395,9 +408,10 @@ body.broker .broker-bar{display:flex}
         <div class="card-head">
           <div><h2>Previsão de caixa · próximos 6 meses</h2><p id="forecastSub">O que está programado para entrar, pela data prevista de recebimento</p></div>
           <div class="spacer"></div>
-          <div class="legend"><span><i style="background:var(--chart-1)"></i>Empresa</span><span><i style="background:var(--chart-2)"></i>Corretores</span></div>
+          <div class="legend" id="forecastLegend"><span><i style="background:var(--chart-1)"></i>Empresa</span><span><i style="background:var(--chart-2)"></i>Corretores</span></div>
         </div>
         <div class="chart-wrap"><canvas id="chartForecast"></canvas></div>
+        <div id="forecastTabela"></div>
         <div id="forecastNote" class="hint" style="margin-top:8px"></div>
       </div>
       <div class="grid g-1-1">
@@ -671,11 +685,11 @@ body.broker .broker-bar{display:flex}
 <div id="modalRoot"></div>
 <div class="toast" id="toast"></div>
 
-<script src="radar-app.js?v=d0762d0ae9"></script>
-<script src="caixa.js?v=3ef95b65a4"></script>
+<script src="radar-app.js?v=df471c71ac"></script>
+<script src="caixa.js?v=f9dc2c6274"></script>
 <script src="lucro.js?v=c0a1e2848a"></script>
-<script src="painel.js?v=06ad84b041"></script>
-<script src="cronograma.js?v=a7e51fd8f7"></script>
+<script src="painel.js?v=b3739544f0"></script>
+<script src="cronograma.js?v=4cf7239335"></script>
 <script>
 (function(){
 'use strict';
@@ -1159,7 +1173,9 @@ function renderCharts(){
     {type:'line',label:'Média 12 meses',data:months.map(()=>avg),borderColor:cs.getPropertyValue('--faint').trim(),borderDash:[5,5],borderWidth:1.5,pointRadius:0,fill:false,order:-1}]},
     options:chartOpts({interaction:{mode:'index',intersect:false},plugins:{legend:{display:false},valueLabels:{enabled:true,dataset:0,onlyIndex:curIdx},tooltip:{callbacks:{label:c=>` ${c.dataset.label}: ${fmt(c.parsed.y)}`}}}})});
 
-  // previsão de caixa · 6 meses
+  // previsão de caixa · 6 meses. Quem vê o Caixa vê o caixa da empresa (caixinha + conta) mês a mês: o saldo de hoje,
+  // mais a parte da empresa do que está programado, menos a despesa de um mês típico (RadarCaixa.previsao).
+  // Os demais, e quem ainda não tem extrato e caixinha, veem o que está programado para entrar.
   {
     const now=new Date(); const keys=[]; for(let i=0;i<6;i++){ const t=new Date(now.getFullYear(), now.getMonth()+i, 1); keys.push(`${t.getFullYear()}-${pad(t.getMonth()+1)}`); }
     const prev = inst.filter(p=>!p.pago && (p.status==='pendente'||p.status==='semana') && p.dataRecebimento);
@@ -1168,12 +1184,47 @@ function renderCharts(){
     const atr = inst.filter(p=>p.status==='atrasado'), cli = inst.filter(p=>p.status==='cliente'), ag = inst.filter(p=>p.status==='aguardando'), sd = inst.filter(p=>p.status==='semdata');
     const depois = prev.filter(p=>!keys.includes(monthKey(p.dataRecebimento))).reduce((a,p)=>a+p.comissao,0);
     const tot6 = emp.reduce((a,b)=>a+b,0)+cor.reduce((a,b)=>a+b,0);
-    const fsub=document.getElementById('forecastSub'); if(fsub) fsub.textContent=`${fmt(tot6)} programados até ${mLabel(keys[5])} · empresa ${fmt(emp.reduce((a,b)=>a+b,0))} · corretores ${fmt(cor.reduce((a,b)=>a+b,0))}`;
-    const fn=document.getElementById('forecastNote'); if(fn) fn.innerHTML=`Fora da previsão (entram quando resolverem): <b style="color:var(--crit)">${fmt(atr.reduce((a,p)=>a+p.comissao,0))}</b> construtoras em atraso · <b style="color:#b45309">${fmt(cli.reduce((a,p)=>a+p.comissao,0))}</b> clientes sem pagar · <b>${fmt(ag.reduce((a,p)=>a+p.comissao,0))}</b> aguardando entrada${sd.length?` · <b>${fmt(sd.reduce((a,p)=>a+p.comissao,0))}</b> sem data`:''}${depois>0?` · <b>${fmt(depois)}</b> depois de ${mLabel(keys[5])}`:''}.`;
-    mkChart('chartForecast',{type:'bar',data:{labels:keys.map(mLabel),datasets:[
-      {label:'Empresa',data:emp,backgroundColor:c1,maxBarThickness:48,borderSkipped:false,stack:'s'},
-      {label:'Corretores',data:cor,backgroundColor:c2,maxBarThickness:48,borderRadius:{topLeft:5,topRight:5},borderSkipped:'bottom',stack:'s'}]},
-      options:chartOpts({interaction:{mode:'index',intersect:false},scales:{x:{stacked:true,grid:{display:false},ticks:{color:cs.getPropertyValue('--muted').trim(),font:{family:'Manrope',size:12}}},y:{stacked:true,beginAtZero:true,grid:{color:cs.getPropertyValue('--chart-grid').trim()},ticks:{color:cs.getPropertyValue('--muted').trim(),font:{family:'Manrope',size:11},callback:v=>fmt(v)}}},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>` ${c.dataset.label}: ${fmt(c.parsed.y)}`,footer:items=>` Total: ${fmt(items.reduce((a,i)=>a+i.parsed.y,0))}`}}}})});
+    const fsub=document.getElementById('forecastSub'), fn=document.getElementById('forecastNote'), fleg=document.getElementById('forecastLegend'), ftab=document.getElementById('forecastTabela');
+    const fora=`Fora da previsão (entram quando resolverem): <b style="color:var(--crit)">${fmt(atr.reduce((a,p)=>a+p.comissao,0))}</b> construtoras em atraso · <b style="color:#b45309">${fmt(cli.reduce((a,p)=>a+p.comissao,0))}</b> clientes sem pagar · <b>${fmt(ag.reduce((a,p)=>a+p.comissao,0))}</b> aguardando entrada${sd.length?` · <b>${fmt(sd.reduce((a,p)=>a+p.comissao,0))}</b> sem data`:''}${depois>0?` · <b>${fmt(depois)}</b> depois de ${mLabel(keys[5])}`:''}.`;
+    const eixo={x:{grid:{display:false},ticks:{color:cs.getPropertyValue('--muted').trim(),font:{family:'Manrope',size:12}}},y:{beginAtZero:true,grid:{color:cs.getPropertyValue('--chart-grid').trim()},ticks:{color:cs.getPropertyValue('--muted').trim(),font:{family:'Manrope',size:11},callback:v=>fmt(v)}}};
+    const comoHoje = falta => {
+      if(fsub) fsub.textContent=`${fmt(tot6)} programados até ${mLabel(keys[5])} · empresa ${fmt(emp.reduce((a,b)=>a+b,0))} · corretores ${fmt(cor.reduce((a,b)=>a+b,0))}`;
+      if(fleg) fleg.innerHTML='<span><i style="background:var(--chart-1)"></i>Empresa</span><span><i style="background:var(--chart-2)"></i>Corretores</span>';
+      if(ftab) ftab.innerHTML='';
+      if(fn) fn.innerHTML=(falta?`<span class="fc-falta">${falta}</span>`:'')+fora;
+      mkChart('chartForecast',{type:'bar',data:{labels:keys.map(mLabel),datasets:[
+        {label:'Empresa',data:emp,backgroundColor:c1,maxBarThickness:48,borderSkipped:false,stack:'s'},
+        {label:'Corretores',data:cor,backgroundColor:c2,maxBarThickness:48,borderRadius:{topLeft:5,topRight:5},borderSkipped:'bottom',stack:'s'}]},
+        options:chartOpts({interaction:{mode:'index',intersect:false},scales:{x:{...eixo.x,stacked:true},y:{...eixo.y,stacked:true}},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>` ${c.dataset.label}: ${fmt(c.parsed.y)}`,footer:items=>` Total: ${fmt(items.reduce((a,i)=>a+i.parsed.y,0))}`}}}})});
+    };
+    const FALTA={extrato:'Para a previsão partir do caixa, importe o extrato da conta na aba Caixa.',caixinha:'Para a previsão partir do caixa, informe o saldo da caixinha na aba Caixa.',meses:'Para a previsão partir do caixa, falta um mês inteiro de extrato na aba Caixa.'};
+    const rgba=(cor,a)=>{ const h=String(cor).trim().replace('#',''); const n=parseInt(h.length===3?h.split('').map(x=>x+x).join(''):h,16); return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`; };
+    const cinza=rgba(cs.getPropertyValue('--muted'),0.55), verm=cs.getPropertyValue('--crit').trim();
+    const nomes=ms=>{ const n=ms.map(k=>MES3[Number(k.slice(5,7))-1]); return n.length>1?n.slice(0,-1).join(', ')+' e '+n[n.length-1]:n[0]; };
+    const fluxo = P => {
+      const rot=P.meses.map(m=>mLabel(m.mes));
+      if(fsub) fsub.textContent = P.semFalta ? `Sem venda nova, o caixa cobre os próximos 6 meses e sobram ${fmt(P.sobra)}` : P.cobreAte ? `Sem venda nova, o caixa cobre as despesas até ${mLabel(P.cobreAte)}` : `Sem venda nova, o caixa não cobre as despesas de ${mLabel(P.meses[0].mes)}`;
+      if(fleg) fleg.innerHTML=`<span><i style="background:var(--chart-2)"></i>Entra</span><span><i style="background:${cinza}"></i>Sai</span><span><i class="ln" style="background:var(--chart-1)"></i>Caixa no fim do mês</span>`;
+      const cel=(v,marca)=>`<td class="r tn${marca&&v<0?' neg':''}">${fmt(v)}</td>`;
+      if(ftab) ftab.innerHTML=`<div class="tscroll fc-tab"><table><thead><tr><th></th>${rot.map((r,i)=>`<th class="r">${r}${i===0?' (resto)':''}</th>`).join('')}</tr></thead><tbody>`
+        +`<tr><td>Começa com</td>${P.meses.map(m=>cel(m.comeca,true)).join('')}</tr>`
+        +`<tr><td>Entra (empresa)</td>${P.meses.map(m=>cel(m.entra)).join('')}</tr>`
+        +`<tr><td>Sai (despesas)</td>${P.meses.map(m=>cel(m.sai)).join('')}</tr>`
+        +`<tr class="fim"><td>Termina com</td>${P.meses.map(m=>cel(m.termina,true)).join('')}</tr></tbody></table></div>`;
+      const corSeis=cor.reduce((a,b)=>a+b,0);
+      const det=`<details><summary>Ver a despesa por linha</summary><div class="tscroll fc-tab"><table><thead><tr><th></th>${P.tipico.meses.map(k=>`<th class="r">${mLabel(k)}</th>`).join('')}<th class="r">Típico</th></tr></thead><tbody>${P.tipico.linhas.map(l=>`<tr><td>${esc(l.rot)}</td>${l.v.map(v=>`<td class="r tn">${fmt(v)}</td>`).join('')}<td class="r tn"><b>${fmt(l.tipico)}</b></td></tr>`).join('')}</tbody></table></div></details>`;
+      if(fn) fn.innerHTML=`Começa com a caixinha e a conta em ${fmtD(P.dataSaldo)}. Despesa de um mês típico: <b>${fmt(P.tipico.total)}</b>, pelos meses de ${nomes(P.tipico.meses)}, sem repasse a corretor, retiradas dos sócios e caixinha; em ${MES3[Number(P.meses[0].mes.slice(5,7))-1]} já saíram ${fmt(P.gastoNoMes)}.${corSeis>0?` A parte dos corretores (${fmt(corSeis)} nos seis meses) entra e sai junto, por isso fica fora da conta.`:''}${det}`+fora;
+      mkChart('chartForecast',{type:'bar',data:{labels:rot,datasets:[
+        {type:'bar',label:'Entra',data:P.meses.map(m=>m.entra),backgroundColor:c2,maxBarThickness:30,borderRadius:4,order:2},
+        {type:'bar',label:'Sai',data:P.meses.map(m=>m.sai),backgroundColor:cinza,maxBarThickness:30,borderRadius:4,order:2},
+        {type:'line',label:'Caixa no fim do mês',data:P.meses.map(m=>m.termina),borderColor:c1,backgroundColor:c1,borderWidth:2.5,tension:0.25,pointRadius:4,pointHoverRadius:6,pointBackgroundColor:P.meses.map(m=>m.termina<0?verm:c1),pointBorderColor:P.meses.map(m=>m.termina<0?verm:c1),order:1}]},
+        options:chartOpts({interaction:{mode:'index',intersect:false},scales:eixo,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>` ${c.dataset.label}: ${fmt(c.parsed.y)}`}}}})});
+    };
+    // a previsão chega depois do desenho: só a resposta do último desenho vale
+    const vez=renderCharts.vezPrev=(renderCharts.vezPrev||0)+1;
+    if(caixaVisivel() && window.RadarCaixa && typeof RadarCaixa.previsao==='function'){
+      Promise.resolve(RadarCaixa.previsao(caixaNs, today, inst)).then(P=>{ if(vez!==renderCharts.vezPrev) return; if(!P) comoHoje(''); else if(P.falta) comoHoje(FALTA[P.falta]||''); else fluxo(P); }, ()=>{ if(vez===renderCharts.vezPrev) comoHoje(''); });
+    } else comoHoje('');
   }
 
   // brokers ranking (period)
