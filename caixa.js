@@ -276,7 +276,7 @@ function montar(dados, hoje){
     caixinha = {base: Number(cx.saldo) || 0, data: cx.data, fonte: cx.fonte || '', aplicado: depois.filter(x => x.direcao === 'saida').reduce((a, x) => a + x.valor, 0), resgatado: depois.filter(x => x.direcao === 'entrada').reduce((a, x) => a + x.valor, 0)};
     caixinha.estimada = caixinha.base + caixinha.aplicado - caixinha.resgatado;
   }
-  return {lancs, regras, anos, saldos, ultimoDia, saldoConta, caixinha, fixos: contasFixas(lancs, cfg.fixos || [], hoje), cfg};
+  return {lancs, regras, anos, saldos, ultimoDia, saldoConta, caixinha, fixos: contasFixas(lancs, cfg.fixos || [], hoje, ultimoDia), cfg};
 }
 
 function resultado(lancs, ano, saldos, inicio){
@@ -311,7 +311,11 @@ function resultado(lancs, ano, saldos, inicio){
   return {ano, meses, linhas: linhas.map(l => Object.assign(l, {v: l.v.map(x => x / 100), total: l.total / 100})), comMov, conferencia: conferencia.map(x => x == null ? null : x / 100)};
 }
 
-function contasFixas(lancs, fixos, hoje){
+/* Uma conta só pode ser julgada até o último dia do extrato importado. Fica vermelha quando o extrato já chegou a
+   uma semana depois da data esperada sem o pagamento (Pix e boleto costumam sair até uns dias depois, por causa
+   de fim de semana); antes disso, "Aguardando extrato". */
+const FOLGA_FIXOS = 7;
+function contasFixas(lancs, fixos, hoje, ultimoDia){
   return fixos.map(f => {
     const pagos = lancs.filter(x => x.direcao === 'saida' && x.contraparte === f.n);
     const datas = pagos.map(x => x.data).sort();
@@ -323,7 +327,8 @@ function contasFixas(lancs, fixos, hoje){
     let situacao, nivel;
     if(f.fim){ situacao = 'Encerrada'; nivel = 'neutral'; }
     else if(!ultimo){ situacao = 'Ainda sem pagamento'; nivel = 'info'; }
-    else if(proximo < hoje){ situacao = 'Venceu e não apareceu'; nivel = 'crit'; }
+    else if(proximo < hoje && ultimoDia && diasEntre(proximo, ultimoDia) >= FOLGA_FIXOS){ situacao = 'Venceu e não apareceu'; nivel = 'crit'; }
+    else if(proximo < hoje){ situacao = 'Aguardando extrato'; nivel = 'info'; }
     else if(diasEntre(hoje, proximo) <= 7){ situacao = 'Vence em até 7 dias'; nivel = 'warn'; }
     else { situacao = 'No prazo'; nivel = 'ok'; }
     return {n: f.n, como: f.como || '', passo, o: f.o || '', fim: !!f.fim, pagamentos: pagos.length, total, media: pagos.length ? total / pagos.length : 0, ultimo, valorUltimo, proximo, seguinte: ultimo ? addMeses(ultimo, 2 * passo) : null, situacao, nivel};
@@ -493,7 +498,7 @@ function fixosHtml(p){
   const passoTxt = n => n === 1 ? 'todo mês' : n === 12 ? 'uma vez por ano' : `a cada ${n} meses`;
   const linha = f => `<div class="cobrow"><div class="who"><b>${h(f.n)}</b><small>${f.como ? h(f.como) + ' · ' : ''}${passoTxt(f.passo)}${f.ultimo ? ` · último em ${dBR(f.ultimo)}: ${R2(f.valorUltimo)}` : ''}</small>${f.o ? `<span class="ent-ultimo">${h(f.o)}</span>` : ''}</div><div class="val tn">${!f.fim && f.proximo ? dBR(f.proximo) : '—'}</div><span class="tag ${f.nivel}"><span class="dot"></span>${f.situacao}</span>${p ? `<button class="iconbtn" type="button" data-cx-fixo-rm="${h(f.n)}" title="Tirar ${h(f.n)} da lista" aria-label="Tirar ${h(f.n)} da lista">${X}</button>` : ''}</div>`;
   return `<div class="card" style="margin-bottom:14px">
-    <div class="card-head"><div><h2>Contas fixas e próximos pagamentos</h2><p>Próximo = último pagamento no extrato mais o intervalo da conta. Se passar da data e o pagamento não aparecer, fica em vermelho.</p></div><span class="spacer"></span>${p ? '<button class="btn sm" type="button" data-cx="fixo-novo">Acompanhar outra conta</button>' : ''}</div>
+    <div class="card-head"><div><h2>Contas fixas e próximos pagamentos</h2><p>Próximo = último pagamento no extrato mais o intervalo da conta. Se o extrato já chegou a uma semana depois dessa data e o pagamento não está nele, fica em vermelho.${E.M.ultimoDia ? ` O extrato no Radar vai até ${dBR(E.M.ultimoDia)}.` : ''}</p></div><span class="spacer"></span>${p ? '<button class="btn sm" type="button" data-cx="fixo-novo">Acompanhar outra conta</button>' : ''}</div>
     ${F.length ? `<div class="cx-lista cx-fixos">${(E.todosFixos ? F : F.slice(0, 6)).map(linha).join('')}</div>${F.length > 6 ? `<button class="btn sm ghost cx-ver" type="button" data-cx="todos-fixos">${E.todosFixos ? 'Mostrar menos' : `Ver as outras ${F.length - 6}`}</button>` : ''}` : '<div class="empty">Nenhuma conta fixa na lista.</div>'}
   </div>`;
 }
