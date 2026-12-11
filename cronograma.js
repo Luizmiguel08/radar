@@ -429,20 +429,20 @@ function principal(it, hoje){
   if(b === 'atrasado') return {acao: 'recebido', rot: 'Recebido'};
   if(b === 'cliente') return {acao: 'clientePagou', rot: 'Cliente pagou'};
   if(b === 'aguardando') return {acao: 'entradaPaga', rot: 'Entrada paga'};
-  if(b === 'pago' && p.dataRecebimento && p.dataRecebimento <= addD(segunda(hoje), 6)) return {acao: 'recebido', rot: 'Recebido'};
+  if(b === 'pago') return {acao: 'recebido', rot: 'Recebido'}; // o cliente já pagou: a construtora pode pagar antes do prazo
   if(b === 'avencer' && p.programado) return p.dataRecebimento && p.dataRecebimento <= addD(segunda(hoje), 6) ? {acao: 'recebido', rot: 'Recebido'} : null;
   if(b === 'avencer' && p.idx > 0 && p.dataCliente && p.dataCliente <= addD(hoje, 7)) return {acao: 'clientePagou', rot: 'Cliente pagou'};
   return null;
 }
 function quando(it, hoje){
   const {p, b} = it;
-  if(b === 'atrasado') return `<b>${dm(p.dataRecebimento)}</b><small class="atr">há ${pl(it.idade, 'dia', 'dias')}</small>`;
+  if(b === 'atrasado') return `<b>${dm(p.dataRecebimento)}</b><small class="atr">atrasada ${pl(it.idade, 'dia', 'dias')}</small>`;
   if(b === 'cliente') return `<b>${dm(p.dataCliente)}</b><small class="cli">venceu há ${pl(it.idade, 'dia', 'dias')}</small>`;
   if(b === 'aguardando') return `<b>${dm(it.venc)}</b>${it.idade > 0 ? `<small class="atr">entrada venceu há ${pl(it.idade, 'dia', 'dias')}</small>` : it.idade === 0 ? '<small>entrada vence hoje</small>' : `<small>entrada vence em ${pl(-it.idade, 'dia', 'dias')}</small>`}`;
   if(b === 'recebido') return `<b>${dm(p.dataPago || p.dataCaixa)}</b><small class="ok">recebido</small>`;
   if(b === 'pago') return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b><small class="ok">${p.programado ? 'programado pela construtora' : (p.idx === 0 && !p.semEntrada ? 'entrada paga ' : 'cliente pagou ') + dm(p.dataClientePagou || p.dataCliente)}</small>`;
   if(b === 'avencer' && p.programado) return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b><small>programado pela construtora</small>`;
-  if(b === 'avencer') return `<b>${p.dataCliente ? dm(p.dataCliente) : 'sem data'}</b><small>${p.estimada ? 'previsão: +30 dias' : p.manual ? 'data ajustada' : p.dataRecebimento ? 'repasse ' + dm(p.dataRecebimento) : ''}</small>`;
+  if(b === 'avencer') return `<b>${p.dataCliente ? dm(p.dataCliente) : 'sem data'}</b><small>${p.estimada ? 'previsão: +30 dias' : p.manual ? 'data ajustada' : p.dataRecebimento ? 'prazo ' + dm(p.dataRecebimento) : ''}</small>`;
   const sub = p.idx > 0 && p.clientePagou ? `<small class="ok">cliente pagou ${dm(p.dataClientePagou || p.dataCliente)}</small>`
     : p.estimada ? '<small>previsão: +30 dias</small>' : p.manual ? '<small>data ajustada</small>' : p.idx > 0 && p.dataCliente ? `<small>cliente paga ${dm(p.dataCliente)}</small>` : '';
   return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b>${sub}`;
@@ -519,7 +519,7 @@ function htmlLista(L, hoje, tudo){
   } else G = grupos(L, hoje);
   C.grupos = G;
   let feitas = 0, cortou = false;
-  const cab = `<li class="rc-cab-lista rc-l" aria-hidden="true"><span>${C.balde === 'recebido' ? 'Recebido em' : C.balde === 'cliente' ? 'Venceu' : C.balde === 'aguardando' ? 'Entrada' : C.balde === 'avencer' ? 'Cliente paga' : 'Repasse'}</span><span>Cliente</span><span>Lançamento</span>${tudo ? '<span>Situação</span>' : ''}<span style="text-align:right">Comissão</span><span></span></li>`;
+  const cab = `<li class="rc-cab-lista rc-l" aria-hidden="true"><span>${C.balde === 'recebido' ? 'Recebido em' : C.balde === 'cliente' ? 'Venceu' : C.balde === 'aguardando' ? 'Entrada' : C.balde === 'avencer' ? 'Cliente paga' : 'Prazo'}</span><span>Cliente</span><span>Lançamento</span>${tudo ? '<span>Situação</span>' : ''}<span style="text-align:right">Comissão</span><span></span></li>`;
   const corpo = G.map(g => {
     const soma = g.itens.reduce((a, it) => a + (it.b === 'aguardando' ? it.v.itens.filter(x => x.b === 'aguardando').reduce((x, y) => x + y.p.comissao, 0) : it.p.comissao), 0);
     const ab = aberto(g);
@@ -781,7 +781,7 @@ function confirmarLote(){
   const fundo = document.createElement('div'); fundo.className = 'rc-fundo dlg';
   const dlg = document.createElement('div'); dlg.className = 'rc-dlg rc'; dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-labelledby', 'rcDlgTit');
   dlg.innerHTML = `<h2 id="rcDlgTit">${S.length === 1 ? 'O cliente pagou esta parcela?' : `Os clientes pagaram estas ${S.length} parcelas?`}</h2>`
-    + `<p>${pl(S.length, 'parcela', 'parcelas')} de ${pl(vendas, 'venda', 'vendas')}, com ${R2(soma)} de comissão. Cada uma passa para "Cliente já pagou", com o repasse previsto pela regra da construtora, e fica no histórico da venda.</p>`
+    + `<p>${pl(S.length, 'parcela', 'parcelas')} de ${pl(vendas, 'venda', 'vendas')}, com ${R2(soma)} de comissão. Cada uma passa para "Cliente já pagou", com o prazo da construtora, e fica no histórico da venda.</p>`
     + `<label class="op"><input type="radio" name="rcQuando" value="venc" checked><span>Na data de vencimento de cada parcela<small>Parcela que ainda não venceu fica com a data de hoje.</small></span></label>`
     + `<label class="op"><input type="radio" name="rcQuando" value="dia"><span>Todas na mesma data<small>Para quando a construtora mandou a lista com uma data só.</small><input type="date" data-dia value="${hoje}" max="${hoje}" aria-label="Data do pagamento"></span></label>`
     + `<div class="bts"><button type="button" class="btn sm ghost" data-dlg-nao>Cancelar</button><button type="button" class="btn sm primary" data-dlg-sim>Confirmar ${pl(S.length, 'parcela', 'parcelas')}</button></div>`;
@@ -903,7 +903,7 @@ function painel(D){
     if(prog) dl.push(['Programado pela construtora', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
     else if(p.idx > 0 || p.semEntrada) dl.push(['Cliente paga', `${dmy(p.dataCliente)}${p.clientePagou ? ` · pagou ${dmy(p.dataClientePagou || p.dataCliente)}` : it.b === 'cliente' ? ` · venceu há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
     else dl.push(['Entrada do cliente', `${R2(p.valorCliente)} · ${it.b === 'aguardando' ? (it.idade > 0 ? `venceu ${dmy(it.venc)}, há ${pl(it.idade, 'dia', 'dias')}` : `vence ${dmy(it.venc)}`) : 'paga'}`]);
-    if(!prog) dl.push(['Repasse previsto', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
+    if(!prog) dl.push(['Prazo da construtora', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
     if(p.pago) dl.push(['Recebido em', dmy(p.dataPago || p.dataCaixa)]);
     dl.push(['Divisão', v.ceo || !p.corretor ? 'fica toda na empresa' : `empresa ${R2(p.empresa)} · corretor ${R2(p.corretor)}${p.pago ? (p.repassado ? ' (repassado)' : ' (falta repassar)') : ''}`]);
     const cb = (s.cobrancas || {})[p.idx];
@@ -1021,8 +1021,8 @@ function ligar(el){
 
 window.RadarCronograma = {
   desenhar(){ try{ desenhar(); }catch(e){ console.error(e); document.body.classList.remove('rc-ativo'); } },
-  // abre a tela já numa situação (atalhos do painel inicial)
-  abrir(balde, extra){ limparFiltros(); Object.assign(C, {balde: balde || null, faixa: (extra && extra.faixa) || null, modo: (extra && extra.modo) || 'lista', periodo: (extra && extra.periodo) || ''}); const b = document.querySelector('#nav [data-v="installments"]'); if(b) b.click(); else desenhar(); },
+  // abre a tela já numa situação (atalhos do painel inicial); extra.construtora deixa só essa construtora marcada
+  abrir(balde, extra){ limparFiltros(); Object.assign(C, {balde: balde || null, faixa: (extra && extra.faixa) || null, modo: (extra && extra.modo) || 'lista', periodo: (extra && extra.periodo) || ''}); if(extra && extra.construtora) C.construtoras.add(nz(extra.construtora)); const b = document.querySelector('#nav [data-v="installments"]'); if(b) b.click(); else desenhar(); },
   abrirVenda(id, idx){ C.aberto = {id, idx: idx || 0}; desenhar(); },
   estado: C
 };

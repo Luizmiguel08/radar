@@ -4,8 +4,9 @@
       Cada número comparado com o mesmo trecho do período anterior (no mês corrente, do dia 1 até hoje).
    2. Está travado: o que já devia ter entrado e não entrou (construtora atrasada, parcela do cliente sem confirmação,
       entrada vencida), com a dívida mais antiga.
-   3. Vamos receber (próximos 30 dias e a próxima sexta) e Caixa (disponível agora e retiradas dos sócios no ano).
-   4. Uma linha de avisos com o que pede ação hoje.
+   3. Vamos receber (próximos 30 dias e esta semana, até domingo) e Caixa (disponível agora e retiradas dos sócios no ano).
+   4. Prazos: quem está atrasando (por construtora) e quanto cada uma costuma levar entre o cliente pagar e a baixa.
+   5. Uma linha de avisos com o que pede ação hoje.
    Só dono e sócios veem. Os números saem do mesmo motor das telas (RadarTelas.motor) e do caixa (RadarCaixaNucleo). */
 (function(){
 'use strict';
@@ -29,11 +30,13 @@ const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 const addD = (s, n) => { const d = pd(s); d.setDate(d.getDate() + n); return iso(d); };
 const dias = (a, b) => Math.round((pd(b) - pd(a)) / 864e5);
 const dm = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : '—';
+const dmy = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—';
 const ultimo = (y, m) => new Date(y, m, 0).getDate();
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 // o mesmo dia um mês (ou um ano) antes, sem passar do fim do mês
 const antes = (s, mes) => { const y = +s.slice(0, 4), m = +s.slice(5, 7), d = +s.slice(8, 10); const t = mes ? new Date(y, m - 2, 1) : new Date(y - 1, m - 1, 1); return iso(new Date(t.getFullYear(), t.getMonth(), Math.min(d, ultimo(t.getFullYear(), t.getMonth() + 1)))); };
-const proxSexta = s => { const d = pd(s); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7)); return iso(d); };
+// o domingo desta semana (a semana vai de segunda a domingo; no domingo, o próprio dia)
+const domingo = s => { const d = pd(s); d.setDate(d.getDate() + (7 - d.getDay()) % 7); return iso(d); };
 
 /* ---------- período e comparação ---------- */
 function janela(t){
@@ -71,7 +74,7 @@ const prazoEntrada = cfg => { const n = Math.round(Number(cfg && cfg.prazoEntrad
 function agora(t){
   const hoje = t.hoje(), m = t.motor, P = prazoEntrada(t.config());
   const atr = [], cli = [], ent = [], prox = [], repasse = [];
-  const sexta = proxSexta(hoje), d30 = addD(hoje, 30);
+  const dom = domingo(hoje), d30 = addD(hoje, 30);
   for(const s of (t.vendas() || [])){
     if(!s || s.excluida) continue;
     const sc = m.schedule(s);
@@ -88,19 +91,51 @@ function agora(t){
   }
   const soma = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
   const velho = [...atr.map(x => ({...x, k: 'atr'})), ...cli.map(x => ({...x, k: 'cli'})), ...ent.map(x => ({...x, k: 'ent'}))].sort((a, b) => b.dias - a.dias)[0] || null;
-  const sextaXs = prox.filter(x => x.p.dataRecebimento <= sexta);
+  const semanaXs = prox.filter(x => x.p.dataRecebimento <= dom);
   const vencidas30 = [...atr, ...cli].filter(x => x.dias > 30);
   return {
-    hoje, sexta,
+    hoje, dom,
     atr: {n: atr.length, v: soma(atr, x => x.p.comissao), cons: new Set(atr.map(x => nz(x.s.construtora))).size, dias: Math.max(0, ...atr.map(x => x.dias))},
     cli: {n: cli.length, v: soma(cli, x => x.p.comissao), clientes: new Set(cli.map(x => x.s.id)).size, dias: Math.max(0, ...cli.map(x => x.dias))},
     ent: {n: ent.length, v: soma(ent, x => x.valor), total: soma(ent, x => x.total), dias: Math.max(0, ...ent.map(x => x.dias))},
     velho,
     prox: {n: prox.length, v: soma(prox, x => x.p.comissao), emp: soma(prox, x => x.p.empresa)},
-    sextaV: {n: sextaXs.length, v: soma(sextaXs, x => x.p.comissao)},
+    semanaV: {n: semanaXs.length, v: soma(semanaXs, x => x.p.comissao)},
     repasse: {n: repasse.length, v: soma(repasse, x => x.p.corretor), corretores: new Set(repasse.map(x => x.s.corretor)).size},
     vencidas30: {n: vencidas30.length, v: soma(vencidas30, x => x.p.comissao)}
   };
+}
+
+/* ---------- prazos: quem está atrasando e quanto cada uma costuma levar ---------- */
+// atrasando: lançamentos em "atrasado" (passou do prazo da construtora sem baixa), por construtora, do maior valor ao menor.
+// costume: dias entre o cliente pagar e a baixa, nos recebimentos com data desde 01/09/2026 (ou dos últimos 183 dias,
+// o que for mais recente), fora cronograma da construtora. Data do cliente: a da entrada; na parcela, a confirmada em
+// "Cliente pagou" ou a do contrato. Sem data do cliente ou com diferença negativa, fica de fora.
+const INICIO_COSTUME = '2026-09-01';
+const mediana = xs => { const v = [...xs].sort((a, b) => a - b), i = v.length >> 1; return v.length % 2 ? v[i] : Math.ceil((v[i - 1] + v[i]) / 2); };
+function prazos(t){
+  const hoje = t.hoje(), m = t.motor;
+  const inicio = [INICIO_COSTUME, addD(hoje, -183)].sort().pop();
+  const atr = new Map(), cos = new Map();
+  const grupo = (mapa, nome) => { const k = nz(nome); if(!mapa.has(k)) mapa.set(k, {nome: nome || 'Sem construtora', itens: []}); return mapa.get(k); };
+  for(const s of (t.vendas() || [])){
+    if(!s || s.excluida) continue;
+    for(const p of m.schedule(s).list){
+      if(!p.pago && p.status === 'atrasado') grupo(atr, s.construtora).itens.push({v: p.comissao, d: dias(p.dataRecebimento, hoje)});
+      if(p.pago && p.dataPago && p.dataPago >= inicio && !p.programado){
+        const cp = (s.clientePagou || {})[p.idx];
+        const dc = p.idx === 0 ? (s.entradaPaga !== false ? s.dataEntrada : '') : ((cp && cp.pago && cp.data) || (s.dataPrimeiraParcela ? p.dataCliente : ''));
+        if(!dc) continue;
+        const d = dias(dc, p.dataPago);
+        if(d >= 0) grupo(cos, s.construtora).itens.push(d);
+      }
+    }
+  }
+  const atrasando = [...atr.values()].map(g => ({nome: g.nome, n: g.itens.length, v: g.itens.reduce((a, x) => a + x.v, 0), dias: Math.max(...g.itens.map(x => x.d))}))
+    .sort((a, b) => b.v - a.v || a.nome.localeCompare(b.nome));
+  const costume = [...cos.values()].map(g => ({nome: g.nome, n: g.itens.length, metade: mediana(g.itens), ate7: Math.round(g.itens.filter(d => d <= 7).length / g.itens.length * 100)}))
+    .sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome));
+  return {atrasando, costume, inicio};
 }
 
 /* ---------- caixa (pelo extrato, mesmas regras da tela Caixa) ---------- */
@@ -207,6 +242,17 @@ const CSS_PAINEL = `
 .rp-av i{width:8px;height:8px;border-radius:99px;flex:none;background:var(--c, var(--blue))}
 .rp-av b{font-variant-numeric:tabular-nums}
 .rp-ok{font-size:12.5px;color:var(--good);font-weight:700}
+.rp-prazos{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:14px}
+.rp-atrasando h3{color:var(--crit)}
+.rp-vazio{font-size:13px;color:var(--ra-mut);margin:4px 0}
+.rp-tab{width:100%;border-collapse:collapse;font-size:13px}
+.rp-tab th{font-size:12px;font-weight:700;color:var(--ra-mut);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.rp-tab td{padding:8px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.rp-tab tr:first-child td{border-top:0}
+.rp-tab .r{text-align:right;white-space:nowrap}
+.rp-tab td:last-child{white-space:nowrap}
+.rp-tab .cel{display:none}
+.rp-nota{font-size:12px;color:var(--ra-mut);margin:8px 0 0;line-height:1.4}
 body.broker #raResumo{display:none!important}
 /* o resumo novo toma o lugar dos indicadores e das faixas de cobrança do alto (só depois de desenhado) */
 body.rp-ativo #sec-overview > #cobranca,body.rp-ativo #sec-overview > #kpis,body.rp-ativo #sec-overview > #kpiStrip,body.rp-ativo #sec-overview > #raCrmCob{display:none!important}
@@ -214,6 +260,7 @@ body.rp-ativo #sec-overview > #cobranca,body.rp-ativo #sec-overview > #kpis,body
   .rp-caminho{grid-template-columns:minmax(0,1fr)}
   .rp-meia + .rp-meia{border-left:0;border-top:1px solid var(--line)}
   .rp-meio{grid-template-columns:minmax(0,1fr)}
+  .rp-prazos{grid-template-columns:minmax(0,1fr)}
   .rp-lado{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 }
 @media (max-width:820px){
@@ -232,6 +279,11 @@ body.rp-ativo #sec-overview > #cobranca,body.rp-ativo #sec-overview > #kpis,body
   .rp-li{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n v" "d d"}
   .rp-li .n{grid-area:n} .rp-li .v{grid-area:v} .rp-li .d{grid-area:d}
   .rp-avisos{flex-direction:column;align-items:stretch}
+  /* no celular a tabela vira uma linha por construtora, com a conta escrita embaixo do nome */
+  .rp-tab thead{display:none}
+  .rp-tab td:not(:first-child){display:none}
+  .rp-tab td:first-child{font-weight:700;padding:9px 2px}
+  .rp-tab .cel{display:block;font-size:12.5px;font-weight:400;color:var(--ink-2);margin-top:2px;line-height:1.4}
   .rp-av{border-radius:12px;min-height:44px}
 }
 `;
@@ -321,7 +373,7 @@ function desenhar(){
 
   // 3. vamos receber e caixa
   const receber = `<div class="rp-bloco"><h3>Vamos receber</h3>`
-    + `<button type="button" class="rp-kv" data-ir="sexta"><span class="k">Até a sexta, ${dm(A.sexta)}</span><span class="v">${curto(A.sextaV.v)}</span><span class="d">${A.sextaV.n ? pl(A.sextaV.n, 'lançamento previsto', 'lançamentos previstos') : 'nada previsto até lá'}</span></button>`
+    + `<button type="button" class="rp-kv" data-ir="semana"><span class="k">Esta semana, até ${dm(A.dom)}</span><span class="v">${curto(A.semanaV.v)}</span><span class="d">${A.semanaV.n ? pl(A.semanaV.n, 'lançamento previsto', 'lançamentos previstos') : 'nada previsto até lá'}</span></button>`
     + `<button type="button" class="rp-kv" data-ir="areceber"><span class="k">Próximos 30 dias</span><span class="v">${curto(A.prox.v)}</span><span class="d">${pl(A.prox.n, 'lançamento', 'lançamentos')} · ${curto(A.prox.emp)} ficam na empresa</span></button>`
     + `</div>`;
   let caixa = '';
@@ -337,7 +389,7 @@ function desenhar(){
   }
   const meio = `<div class="rp-meio">${trav}<div class="rp-lado">${receber}${caixa}</div></div>`;
 
-  // 4. avisos do dia
+  // 5. avisos do dia
   const av = [];
   if(A.repasse.n) av.push(`<button type="button" class="rp-av" data-ir="repasses" style="--c:var(--blue)"><i></i><span><b>${curto(A.repasse.v)}</b> para repassar a ${pl(A.repasse.corretores, 'corretor', 'corretores')}: já recebemos e ainda não pagamos</span></button>`);
   if(A.vencidas30.n) av.push(`<button type="button" class="rp-av" data-ir="cobrancas" style="--c:var(--crit)"><i></i><span><b>${pl(A.vencidas30.n, 'cobrança vencida', 'cobranças vencidas')}</b> há mais de 30 dias (${curto(A.vencidas30.v)})</span></button>`);
@@ -345,7 +397,24 @@ function desenhar(){
   if(crmN) av.push(`<button type="button" class="rp-av" data-ir="crm" style="--c:var(--warn)"><i></i><span><b>${pl(crmN, 'venda do CRM', 'vendas do CRM')}</b> ${crmN === 1 ? 'esperando' : 'esperando'} revisão</span></button>`);
   const avisos = `<div class="rp-avisos"><span>Pede ação hoje</span>${av.length ? av.join('') : '<span class="rp-ok">Nada pendente.</span>'}</div>`;
 
-  el.innerHTML = cab + caminho + meio + avisos;
+  // 4. prazos das construtoras
+  const PZ = prazos(t), m = t.motor;
+  const comoPaga = nome => m.regra && m.textoRegra ? m.textoRegra(m.regra(nome)) : '';
+  const atrasando = `<div class="rp-bloco rp-atrasando"><h3>Quem está atrasando</h3>`
+    + (PZ.atrasando.length
+      ? PZ.atrasando.map(g => `<button type="button" class="rp-kv" data-ir="atr:${esc(g.nome)}"><span class="k">${esc(g.nome)}</span><span class="v">${curto(g.v)}</span><span class="d">${pl(g.n, 'pagamento', 'pagamentos')} · até ${pl(g.dias, 'dia', 'dias')} de atraso · prazo: ${esc(comoPaga(g.nome).toLowerCase())}</span></button>`).join('')
+      : '<p class="rp-vazio">Nenhuma construtora atrasada.</p>')
+    + `</div>`;
+  const costume = `<div class="rp-bloco rp-costume"><h3>Quanto cada uma costuma levar</h3>`
+    + (PZ.costume.length
+      ? `<div class="tscroll"><table class="rp-tab"><thead><tr><th>Construtora</th><th class="r">Metade em até</th><th class="r">Em até 7 dias</th><th class="r">Pagamentos</th><th>Como paga</th></tr></thead><tbody>`
+        + PZ.costume.map(g => `<tr data-cons="${esc(g.nome)}"><td>${esc(g.nome)}<span class="cel">metade em até ${pl(g.metade, 'dia', 'dias')} · ${g.ate7}% em até 7 dias · ${pl(g.n, 'pagamento', 'pagamentos')} · prazo: ${esc(comoPaga(g.nome).toLowerCase())}</span></td><td class="r">${pl(g.metade, 'dia', 'dias')}</td><td class="r">${g.ate7}%</td><td class="r">${g.n.toLocaleString('pt-BR')}</td><td>${esc(comoPaga(g.nome))}</td></tr>`).join('')
+        + `</tbody></table></div>`
+      : `<p class="rp-vazio">Nenhum recebimento com data desde ${dmy(PZ.inicio)}.</p>`)
+    + `<p class="rp-nota">Dias entre o cliente pagar e a baixa, desde ${dmy(PZ.inicio)}, fora cronograma da construtora. "Metade em até" é a mediana.</p></div>`;
+  const prazosHtml = `<div class="rp-prazos">${atrasando}${costume}</div>`;
+
+  el.innerHTML = cab + caminho + meio + prazosHtml + avisos;
   document.body.classList.add('rp-ativo');
 }
 
@@ -360,9 +429,10 @@ function ir(k){
   if(k === 'caixa') return nav('caixa');
   if(k === 'cobrancas') return nav('cobrancas');
   if(k === 'repasses') return nav('repasses');
+  if(k.startsWith('atr:')){ if(cr && cr.abrir) return cr.abrir('atrasado', {construtora: k.slice(4)}); return nav('installments'); }
   if(k === 'crm'){ if(window.RadarApp && window.RadarApp.abrirCrm) window.RadarApp.abrirCrm(); return; }
-  if(['atrasado', 'cliente', 'aguardando', 'areceber', 'sexta'].includes(k)){
-    if(cr && cr.abrir) return cr.abrir(k === 'sexta' ? 'areceber' : k);
+  if(['atrasado', 'cliente', 'aguardando', 'areceber', 'semana'].includes(k)){
+    if(cr && cr.abrir) return k === 'semana' ? cr.abrir('areceber', {periodo: 'semana'}) : cr.abrir(k);
     return nav('installments');
   }
 }
