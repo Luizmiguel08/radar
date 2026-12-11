@@ -8,7 +8,7 @@
 const CFG = {
   url: 'https://rhgdztlhlqyhbbmioarm.supabase.co',
   chave: 'sb_publishable_ceb29zcFJiWznxyJ10k-tg_orA-Ht2d',
-  versao: '202612111451',
+  versao: '202612111639',
   intervalo: 20000,          // atualização com o app aberto
   completaCada: 15 * 60000   // recarga completa de tempos em tempos
 };
@@ -147,9 +147,8 @@ function irParaHash(){
   }
   const alvo = TELAS[(location.hash || '').slice(1)];
   if(!alvo || !est.carregado) return;
-  const b = document.querySelector('#nav [data-v="' + alvo + '"]');
-  if(!b) return;
-  b.click();
+  const b = document.querySelector('#nav [data-v="' + alvo + '"], #subnav [data-v="' + alvo + '"]');
+  if(b) b.click(); else if(window.RadarTelas && window.RadarTelas.ir) window.RadarTelas.ir(alvo); else return;
   history.replaceState(null, '', location.pathname + location.search);
 }
 window.addEventListener('hashchange', irParaHash);

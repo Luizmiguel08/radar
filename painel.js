@@ -1,18 +1,16 @@
-/* Radar de Comissões · Resumo no alto da Visão geral (painel inicial)
-   1. O caminho do dinheiro do período: Vendemos (VGV) → Ganhamos (comissão e lucro da empresa), pela data da venda;
-      Recebemos (comissão que entrou na conta) → Sobrou (resultado operacional), pelo extrato da tela Caixa.
-      Cada número comparado com o mesmo trecho do período anterior (no mês corrente, do dia 1 até hoje).
-   2. Está travado: o que já devia ter entrado e não entrou (construtora atrasada, parcela do cliente sem confirmação,
-      entrada vencida), com a dívida mais antiga.
-   3. Vamos receber (próximos 30 dias e esta semana, até domingo) e Caixa (disponível agora e retiradas dos sócios no ano).
-   4. Prazos: quem está atrasando (por construtora) e quanto cada uma costuma levar entre o cliente pagar e a baixa.
-   5. Uma linha de avisos com o que pede ação hoje.
-   Só dono e sócios veem. Os números saem do mesmo motor das telas (RadarTelas.motor) e do caixa (RadarCaixaNucleo). */
+/* Radar de Comissões · Painel no alto da Visão geral, no visual de pregão (etapa 2 do Radar novo)
+   1. Faixa das construtoras: quanto falta receber de cada uma e quantos pagamentos passaram do prazo.
+   2. Abas: o mês corrente, os três seguintes e o ano.
+   3. No mês: "Fortal recebe" (o cliente já pagou e a construtora ainda não), o que vai para os corretores, as parcelas e
+      as entradas em aberto e o atrasado hoje; cada número abre a lista dele e o "Abrir" de cada linha leva para a venda.
+      Embaixo, o mês dia a dia (entrou, atrasado e no prazo), o que cai esta semana e as vendas do mês até hoje.
+   4. No ano: o que entrou pelo Radar mês a mês e, para quem vê o Caixa, para onde foi o dinheiro pelo extrato.
+   5. Sempre: quem está atrasando, quanto cada uma costuma levar e a comissão à vista ou parcelada por mês de venda.
+   Regras: certo = o cliente já pagou (entrada paga ou parcela confirmada) ou é cronograma da venda com entrada paga;
+   atrasado = certo com prazo antes de hoje e sem baixa. Só dono e sócios veem. Contas do mesmo motor das telas
+   (RadarTelas.motor) e do caixa (RadarCaixaNucleo). O Painel fica escuro (pregão) até o visual chegar às outras telas. */
 (function(){
 'use strict';
-// o que fica na empresa: a comissão menos a parte do corretor (o % do cadastro dele; gestor 0%)
-function parteEmp(m, s, c){ const pc = m.pctCorretor ? m.pctCorretor(s) : (m.isCeo(s.corretor) ? 0 : 50);
-  return pc === 50 ? c / 2 : pc === 0 ? c : c * (100 - pc) / 100; }
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nz = t => String(t == null ? '' : t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
@@ -20,40 +18,25 @@ const telas = () => window.RadarTelas || null;
 const nivel = () => (window.RadarApp && typeof window.RadarApp.nivel === 'function') ? window.RadarApp.nivel() : null;
 
 const BRL0 = new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL', maximumFractionDigits: 0});
-const R0 = v => BRL0.format(Math.round(v || 0) || 0);
-const curto = v => { const a = Math.abs(v || 0), sn = v < 0 ? '−' : ''; if(a >= 1e6) return sn + 'R$ ' + (a / 1e6).toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + ' mi'; if(a >= 1e4) return sn + 'R$ ' + Math.round(a / 1e3).toLocaleString('pt-BR') + ' mil'; return sn + R0(a); };
-const pct = (a, b, casas = 1) => b ? (a / b * 100).toLocaleString('pt-BR', {minimumFractionDigits: casas, maximumFractionDigits: casas}).replace('-', '−') + '%' : '–';
+const R0 = v => { const n = Math.round(v || 0) || 0; return (n < 0 ? '−' : '') + BRL0.format(Math.abs(n)); };
+const curto = v => { const a = Math.abs(v || 0), sn = v < 0 ? '−' : ''; if(a >= 1e6) return sn + 'R$ ' + (a / 1e6).toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + ' mi'; if(a >= 1e4) return sn + 'R$ ' + Math.round(a / 1e3).toLocaleString('pt-BR') + ' mil'; return sn + BRL0.format(Math.round(a)); };
 const pl = (n, um, varios) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
-
 const pd = s => { if(!s) return null; const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addD = (s, n) => { const d = pd(s); d.setDate(d.getDate() + n); return iso(d); };
 const dias = (a, b) => Math.round((pd(b) - pd(a)) / 864e5);
-const dm = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : '—';
-const dmy = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—';
+const dm = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : '–';
+const dmy = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '–';
 const ultimo = (y, m) => new Date(y, m, 0).getDate();
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-// o mesmo dia um mês (ou um ano) antes, sem passar do fim do mês
-const antes = (s, mes) => { const y = +s.slice(0, 4), m = +s.slice(5, 7), d = +s.slice(8, 10); const t = mes ? new Date(y, m - 2, 1) : new Date(y - 1, m - 1, 1); return iso(new Date(t.getFullYear(), t.getMonth(), Math.min(d, ultimo(t.getFullYear(), t.getMonth() + 1)))); };
+const MES3 = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 // o domingo desta semana (a semana vai de segunda a domingo; no domingo, o próprio dia)
 const domingo = s => { const d = pd(s); d.setDate(d.getDate() + (7 - d.getDay()) % 7); return iso(d); };
-
-/* ---------- período e comparação ---------- */
-function janela(t){
-  const hoje = t.hoje(); const {ano, mes} = t.periodo();
-  if(mes){
-    const mm = String(mes).padStart(2, '0');
-    const ini = `${ano}-${mm}-01`, fimMes = `${ano}-${mm}-${String(ultimo(ano, mes)).padStart(2, '0')}`;
-    const atual = hoje.slice(0, 7) === `${ano}-${mm}`;
-    const futuro = ini > hoje;
-    const fim = atual ? hoje : fimMes;
-    const pm = mes === 1 ? 12 : mes - 1, py = mes === 1 ? ano - 1 : ano;
-    return {mes, ano, ini, fim, fimMes, atual, futuro, ini0: `${py}-${String(pm).padStart(2, '0')}-01`, fim0: atual ? antes(hoje, true) : `${py}-${String(pm).padStart(2, '0')}-${String(ultimo(py, pm)).padStart(2, '0')}`,
-      nome: MESES[mes - 1], nome0: MESES[pm - 1], ano0: py};
-  }
-  const ini = `${ano}-01-01`, fimAno = `${ano}-12-31`, atual = hoje.slice(0, 4) === String(ano);
-  return {mes: 0, ano, ini, fim: atual ? hoje : fimAno, fimMes: fimAno, atual, futuro: ini > hoje, ini0: `${ano - 1}-01-01`, fim0: atual ? antes(hoje, false) : `${ano - 1}-12-31`, nome: String(ano), nome0: String(ano - 1), ano0: ano - 1};
-}
+// o que fica na empresa: a comissão menos a parte do corretor (o % do cadastro dele; gestor 0%)
+function parteEmp(m, s, c){ const pc = m.pctCorretor ? m.pctCorretor(s) : (m.isCeo(s.corretor) ? 0 : 50);
+  return pc === 50 ? c / 2 : pc === 0 ? c : c * (100 - pc) / 100; }
 
 /* ---------- vendas do período (pela data da venda) ---------- */
 function vendasDe(t, a, b){
@@ -69,41 +52,66 @@ function vendasDe(t, a, b){
   return r;
 }
 
-/* ---------- o que está em aberto agora ---------- */
-const prazoEntrada = cfg => { const n = Math.round(Number(cfg && cfg.prazoEntrada)); return n >= 1 && n <= 60 ? n : 7; };
-function agora(t){
-  const hoje = t.hoje(), m = t.motor, P = prazoEntrada(t.config());
-  const atr = [], cli = [], ent = [], prox = [], repasse = [];
-  const dom = domingo(hoje), d30 = addD(hoje, 30);
-  for(const s of (t.vendas() || [])){
-    if(!s || s.excluida) continue;
-    const sc = m.schedule(s);
-    if(s.entradaPaga === false && m.isActive(s) && sc.list.length && !((s.recebimentos || {})[0] && s.recebimentos[0].pago)){
-      const venc = (s.entradaCombinada && s.entradaCombinada.data) || s.dataEntrada || addD(s.dataVenda || s.dataEntrada || hoje, P);
-      if(venc < hoje) ent.push({s, sc, dias: dias(venc, hoje), venc, valor: sc.list[0].comissao, total: sc.list.reduce((a, p) => a + p.comissao, 0)});
-    }
-    for(const p of sc.list){
-      if(p.pago){ if(p.corretor > 0 && !p.repassado) repasse.push({s, p}); continue; }
-      if(p.status === 'atrasado') atr.push({s, p, dias: dias(p.dataRecebimento, hoje)});
-      else if(p.status === 'cliente') cli.push({s, p, dias: dias(p.dataCliente, hoje)});
-      else if(p.status !== 'aguardando' && p.dataRecebimento && p.dataRecebimento >= hoje && p.dataRecebimento <= d30) prox.push({s, p});
-    }
+/* ---------- lançamentos de todas as vendas fora da lixeira ---------- */
+function lancamentos(t){
+  const m = t.motor, out = [];
+  for(const s of (t.vendas() || [])){ if(!s || s.excluida) continue; for(const p of m.schedule(s).list) out.push({s, p}); }
+  return out;
+}
+// o mês corrente e os três seguintes
+function meses(hoje){
+  const y = +hoje.slice(0, 4), m = +hoje.slice(5, 7);
+  return [0, 1, 2, 3].map(i => { const d = new Date(y, m - 1 + i, 1), a = d.getFullYear(), mm = d.getMonth() + 1;
+    return {k: `${a}-${String(mm).padStart(2, '0')}`, rot: `${MES3[mm - 1]}/${String(a).slice(2)}`, nome: MESES[mm - 1], titulo: `${cap(MESES[mm - 1])} de ${a}`, ano: a, mm, dias: ultimo(a, mm), atual: i === 0,
+      fim: `${a}-${String(mm).padStart(2, '0')}-${String(ultimo(a, mm)).padStart(2, '0')}`}; });
+}
+// os números de um mês: no mês corrente, parcela e entrada em aberto contam também as que venceram antes
+function doMes(L, M, hoje){
+  const dentro = d => !!d && (M.atual ? d <= M.fim : d.startsWith(M.k));
+  const certo = [], parc = [], ent = [], entrou = [];
+  for(const x of L){
+    const {s, p} = x;
+    if(p.pago){ if(p.dataPago && p.dataPago.startsWith(M.k)) entrou.push(x); continue; }
+    if(p.clientePagou && p.dataRecebimento && p.dataRecebimento.startsWith(M.k)) certo.push(x);
+    if(p.idx > 0 && !p.programado && !p.clientePagou && s.entradaPaga !== false && dentro(p.dataCliente)) parc.push(x);
+    if(p.idx === 0 && s.entradaPaga === false && dentro(s.dataEntrada)) ent.push(x);
   }
   const soma = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
-  const velho = [...atr.map(x => ({...x, k: 'atr'})), ...cli.map(x => ({...x, k: 'cli'})), ...ent.map(x => ({...x, k: 'ent'}))].sort((a, b) => b.dias - a.dias)[0] || null;
-  const semanaXs = prox.filter(x => x.p.dataRecebimento <= dom);
-  const vencidas30 = [...atr, ...cli].filter(x => x.dias > 30);
-  return {
-    hoje, dom,
-    atr: {n: atr.length, v: soma(atr, x => x.p.comissao), cons: new Set(atr.map(x => nz(x.s.construtora))).size, dias: Math.max(0, ...atr.map(x => x.dias))},
-    cli: {n: cli.length, v: soma(cli, x => x.p.comissao), clientes: new Set(cli.map(x => x.s.id)).size, dias: Math.max(0, ...cli.map(x => x.dias))},
-    ent: {n: ent.length, v: soma(ent, x => x.valor), total: soma(ent, x => x.total), dias: Math.max(0, ...ent.map(x => x.dias))},
-    velho,
-    prox: {n: prox.length, v: soma(prox, x => x.p.comissao), emp: soma(prox, x => x.p.empresa)},
-    semanaV: {n: semanaXs.length, v: soma(semanaXs, x => x.p.comissao)},
-    repasse: {n: repasse.length, v: soma(repasse, x => x.p.corretor), corretores: new Set(repasse.map(x => x.s.corretor)).size},
-    vencidas30: {n: vencidas30.length, v: soma(vencidas30, x => x.p.comissao)}
-  };
+  const dd = {}; for(let i = 1; i <= M.dias; i++) dd[String(i).padStart(2, '0')] = {e: 0, a: 0, p: 0};
+  entrou.forEach(x => { dd[x.p.dataPago.slice(8, 10)].e += x.p.comissao; });
+  certo.forEach(x => { dd[x.p.dataRecebimento.slice(8, 10)][x.p.dataRecebimento < hoje ? 'a' : 'p'] += x.p.comissao; });
+  const porCor = {}; certo.forEach(x => { if(x.p.corretor > 0.005) porCor[x.s.corretor || 'Sem corretor'] = (porCor[x.s.corretor || 'Sem corretor'] || 0) + x.p.corretor; });
+  return {certo: certo.sort((a, b) => a.p.dataRecebimento.localeCompare(b.p.dataRecebimento)), parc: parc.sort((a, b) => a.p.dataCliente.localeCompare(b.p.dataCliente)),
+    ent: ent.sort((a, b) => String(a.s.dataEntrada).localeCompare(String(b.s.dataEntrada))), entrou,
+    emp: soma(certo, x => x.p.empresa), cor: soma(certo, x => x.p.corretor), entrouEmp: soma(entrou, x => x.p.empresa),
+    parcCli: soma(parc, x => x.p.valorCliente), parcCom: soma(parc, x => x.p.comissao),
+    entCli: soma(ent, x => x.p.valorCliente), entCom: soma(ent, x => x.p.comissao), entEmp: soma(ent, x => x.p.empresa),
+    dd, porCor: Object.entries(porCor).sort((a, b) => b[1] - a[1])};
+}
+// faixa: quanto falta receber de cada construtora (tudo o que ainda não teve baixa) e quantos atrasaram
+function faixa(L){
+  const F = new Map();
+  for(const {s, p} of L){ if(p.pago) continue; const k = nz(s.construtora); if(!F.has(k)) F.set(k, {nome: s.construtora || 'Sem construtora', v: 0, n: 0}); const g = F.get(k); g.v += p.comissao; if(p.status === 'atrasado') g.n++; }
+  return [...F.values()].filter(g => g.v > 0.005).sort((a, b) => b.v - a.v || a.nome.localeCompare(b.nome));
+}
+// comissão à vista (um pagamento só, sem resto) ou parcelada, por mês de venda, nos 12 meses até o corrente
+function vista(t, hoje){
+  const m = t.motor, ks = [];
+  for(let i = 11; i >= 0; i--){ const d = new Date(+hoje.slice(0, 4), +hoje.slice(5, 7) - 1 - i, 1); ks.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); }
+  const R = Object.fromEntries(ks.map(k => [k, {k, n: 0, vista: 0, v: 0, vVista: 0}]));
+  for(const s of (t.vendas() || [])){
+    if(!s || s.excluida || !m.isActive(s)) continue;
+    const k = String(s.dataVenda || s.dataEntrada || '').slice(0, 7); if(!R[k]) continue;
+    const sc = m.schedule(s), av = sc.list.length === 1 && !(sc.restante > 0.005);
+    R[k].n++; R[k].v += sc.total || 0; if(av){ R[k].vista++; R[k].vVista += sc.total || 0; }
+  }
+  return ks.map(k => R[k]);
+}
+// o que entrou pelo Radar no ano, mês a mês (pela data da baixa)
+function anoRadar(L, ano){
+  const r = Array.from({length: 12}, () => ({v: 0, emp: 0}));
+  for(const {p} of L){ if(p.pago && p.dataPago && p.dataPago.startsWith(String(ano))){ const i = +p.dataPago.slice(5, 7) - 1; r[i].v += p.comissao; r[i].emp += p.empresa; } }
+  return r;
 }
 
 /* ---------- prazos: quem está atrasando e quanto cada uma costuma levar ---------- */
@@ -140,16 +148,6 @@ function prazos(t){
 
 /* ---------- caixa (pelo extrato, mesmas regras da tela Caixa) ---------- */
 const CX = {M: null, erro: '', pedindo: false, quando: 0, sem: false};
-function posLinhas(){ const N = window.RadarCaixaNucleo; const P = {}; (N && N.LINHAS || []).forEach(([rot], i) => { P[rot] = i + 1; }); return P; }
-function caixaEntre(M, a, b){
-  const P = posLinhas(); let rec = 0, rep = 0, cus = 0, soc = 0;
-  for(const x of M.lancs){
-    if(x.data < a || x.data > b) continue;
-    const p = P[x.linha] || 0;
-    if(p >= 1 && p <= 5) rec += x.sinal; else if(p >= 7 && p <= 9) rep += x.sinal; else if(p >= 11 && p <= 21) cus += x.sinal; else if(p === 23) soc += x.sinal;
-  }
-  return {receita: rec, margem: rec + rep, resultado: rec + rep + cus, socios: -soc};
-}
 function lerCaixa(){
   if(CX.pedindo || CX.sem) return;
   if(CX.erro && Date.now() - CX.quando < 60e3) return;
@@ -178,226 +176,380 @@ function lerCaixa(){
   }).catch(e => { CX.pedindo = false; CX.quando = Date.now(); CX.erro = (e && e.message) || 'erro'; desenhar(); });
 }
 
+// para onde foi o dinheiro no ano, pelas linhas do resultado da tela Caixa (resultado() já devolve reais, com sinal)
+function cascata(M, ano){
+  const N = window.RadarCaixaNucleo; if(!N || !M || !M.lancs) return null;
+  const Rr = N.resultado(M.lancs, ano, M.saldos, M.cfg && M.cfg.inicio);
+  const T = pos => Rr.linhas[pos - 1] ? Rr.linhas[pos - 1].total : 0;
+  const S = (a, b) => { let x = 0; for(let k = a; k <= b; k++) x += T(k); return x; };
+  const liq = (Rr.linhas[9] ? Rr.linhas[9].v : Array(12).fill(0)).slice();
+  return {linhas: [
+    {l: 'entrou', rot: 'Comissão que entrou', v: T(6), t: 'pos'}, {l: 'corretores', rot: 'Corretores e parceiros', v: S(7, 9), t: 'neg'},
+    {l: 'liquido', rot: 'Líquido da Fortal', v: T(10), t: 'sub'}, {l: 'marketing', rot: 'Marketing', v: T(11), t: 'neg'},
+    {l: 'outros', rot: 'Outros custos', v: S(12, 21), t: 'neg'}, {l: 'resultado', rot: 'Resultado', v: T(22), t: 'sub'},
+    {l: 'socios', rot: 'Retirada dos sócios', v: T(23), t: 'neg'}, {l: 'caixinha', rot: 'Guardado na caixinha', v: T(25), t: 'neg'}
+  ], liq, comMov: Rr.comMov || []};
+}
+
 /* ---------- desenho ---------- */
 const CSS_PAINEL = `
-:root{--ra-mut:#5A6884;--rp-atr:var(--crit);--rp-cli:#C2410C;--rp-agu:#A16207}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--ra-mut:var(--muted);--rp-cli:#FB923C;--rp-agu:#FACC15}}
-:root[data-theme="dark"]{--ra-mut:var(--muted);--rp-cli:#FB923C;--rp-agu:#FACC15}
-.rp{margin-bottom:18px;display:flex;flex-direction:column;gap:14px}
-.rp-cab{display:flex;align-items:baseline;gap:6px 16px;flex-wrap:wrap}
-.rp-cab h2{font-size:18px;margin:0}
-.rp-cab p{margin:0;font-size:12.5px;color:var(--ra-mut)}
-.rp-caminho{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
-.rp-meia{padding:14px 18px 16px;min-width:0}
-.rp-meia + .rp-meia{border-left:1px solid var(--line)}
-.rp-meia > small{display:block;font-size:12px;font-weight:700;color:var(--ra-mut);margin-bottom:8px}
-.rp-passos{display:grid;grid-template-columns:minmax(0,1fr) 62px minmax(0,1fr);align-items:stretch}
-.rp-p{border:0;background:none;padding:6px 8px;margin:-6px -8px;border-radius:10px;text-align:left;color:var(--ink);display:flex;flex-direction:column;gap:2px;min-width:0}
-.rp-p[data-ir]:hover{background:var(--surface-2)}
-.rp-p:focus-visible,.rp button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.rp-p .r{font-size:13px;font-weight:700;color:var(--ink-2)}
-.rp-p .v{font-family:"Sora","Manrope",system-ui,sans-serif;font-size:26px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
-.rp-p .v.neg{color:var(--crit)}
-.rp-p .s{font-size:12.5px;color:var(--ink-2);line-height:1.4}
-.rp-p .c{font-size:12px;color:var(--ra-mut);display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:auto;padding-top:4px}
-.rp-p .c .pill{font-size:11px;padding:1px 7px}
-.rp-seta{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--ra-mut);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;text-align:center;line-height:1.2}
-.rp-seta small{font-size:11px;font-weight:600}
-.rp-seta i{display:block;width:34px;height:2px;background:var(--line-strong);position:relative}
-.rp-seta i::after{content:"";position:absolute;right:-1px;top:-4px;border-left:7px solid var(--line-strong);border-top:5px solid transparent;border-bottom:5px solid transparent}
-.rp-meio{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:14px}
-.rp-trav{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 18px;display:flex;flex-direction:column;gap:10px;min-width:0;position:relative;overflow:hidden}
-.rp-trav::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--crit)}
-.rp-trav.zero::before{background:var(--good)}
-.rp-trav h3{font-size:14px;margin:0;color:var(--crit)}
-.rp-trav.zero h3{color:var(--good)}
-.rp-trav .tot{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.rp-trav .tot b{font-family:"Sora","Manrope",system-ui,sans-serif;font-size:28px;font-weight:700;color:var(--crit);line-height:1.15;font-variant-numeric:tabular-nums}
-.rp-trav.zero .tot b{color:var(--good)}
-.rp-trav .tot span{font-size:12.5px;color:var(--ink-2)}
-.rp-ls{display:flex;flex-direction:column}
-.rp-li{border:0;background:none;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.15fr);gap:4px 14px;align-items:center;padding:9px 4px;text-align:left;color:var(--ink);min-height:44px}
-.rp-li:hover{background:var(--surface-2)}
-.rp-li .n{font-weight:700;font-size:13px;display:flex;align-items:center;gap:8px;min-width:0}
-.rp-li .n i{width:9px;height:9px;border-radius:99px;flex:none}
-.rp-li .v{font-weight:800;font-size:14px;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
-.rp-li .d{font-size:12px;color:var(--ra-mut);line-height:1.35}
-.rp-li.vazio{cursor:default;color:var(--ra-mut)} .rp-li.vazio:hover{background:none} .rp-li.vazio .v{color:var(--ra-mut);font-weight:700}
-.rp-velho{font-size:12.5px;color:var(--ink-2);background:var(--crit-bg);border-radius:10px;padding:8px 10px;line-height:1.45}
-.rp-velho b{color:var(--crit)}
-.rp-bts{display:flex;gap:8px;flex-wrap:wrap}
-.rp-lado{display:flex;flex-direction:column;gap:14px;min-width:0}
-.rp-bloco{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 16px;display:flex;flex-direction:column;gap:2px;min-width:0}
-.rp-bloco h3{font-size:14px;margin:0 0 6px}
-.rp-kv{border:0;background:none;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:baseline;padding:8px 4px;text-align:left;color:var(--ink);min-height:44px}
-.rp-kv:first-of-type{border-top:0}
-.rp-kv[data-ir]:hover{background:var(--surface-2)}
-.rp-kv .k{font-size:13px;font-weight:700;color:var(--ink-2)}
-.rp-kv .v{font-family:"Sora","Manrope",system-ui,sans-serif;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
-.rp-kv .d{grid-column:1 / -1;font-size:12px;color:var(--ra-mut);line-height:1.35}
-.rp-avisos{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.rp-avisos > span{font-size:12.5px;font-weight:700;color:var(--ra-mut);margin-right:2px}
-.rp-av{border:1px solid var(--line-strong);background:var(--surface);border-radius:99px;padding:7px 13px;font-size:12.5px;font-weight:600;color:var(--ink);display:inline-flex;gap:7px;align-items:center;min-height:36px;text-align:left}
-.rp-av:hover{background:var(--surface-2)}
-.rp-av i{width:8px;height:8px;border-radius:99px;flex:none;background:var(--c, var(--blue))}
-.rp-av b{font-variant-numeric:tabular-nums}
-.rp-ok{font-size:12.5px;color:var(--good);font-weight:700}
-.rp-prazos{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:14px}
-.rp-atrasando h3{color:var(--crit)}
-.rp-vazio{font-size:13px;color:var(--ra-mut);margin:4px 0}
-.rp-tab{width:100%;border-collapse:collapse;font-size:13px}
-.rp-tab th{font-size:12px;font-weight:700;color:var(--ra-mut);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
-.rp-tab td{padding:8px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
-.rp-tab tr:first-child td{border-top:0}
-.rp-tab .r{text-align:right;white-space:nowrap}
-.rp-tab td:last-child{white-space:nowrap}
-.rp-tab .cel{display:none}
-.rp-nota{font-size:12px;color:var(--ra-mut);margin:8px 0 0;line-height:1.4}
-body.broker #raResumo{display:none!important}
-/* o resumo novo toma o lugar dos indicadores e das faixas de cobrança do alto (só depois de desenhado) */
-body.rp-ativo #sec-overview > #cobranca,body.rp-ativo #sec-overview > #kpis,body.rp-ativo #sec-overview > #kpiStrip,body.rp-ativo #sec-overview > #raCrmCob{display:none!important}
-@media (max-width:1100px){
-  .rp-caminho{grid-template-columns:minmax(0,1fr)}
-  .rp-meia + .rp-meia{border-left:0;border-top:1px solid var(--line)}
-  .rp-meio{grid-template-columns:minmax(0,1fr)}
-  .rp-prazos{grid-template-columns:minmax(0,1fr)}
-  .rp-lado{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-}
+#raResumo.pg{--pg-bg:#070C16;--pg-pn:#0D1524;--pg-pn2:#0A111E;--pg-ln:#1F2B43;--pg-tx:#E8EEF9;--pg-tx2:#B4C0D6;--pg-mut:#8592AC;--pg-sel:#7FA8FF;--pg-selbg:#122039;--pg-hover:#111C30;
+  --pg-verde:#16A34A;--pg-verde-t:#4ADE80;--pg-verm:#F05252;--pg-verm-t:#F87171;--pg-azul:#3B82F6;--pg-lar:#EA580C;--pg-hach:repeating-linear-gradient(135deg,#F05252 0 2px,#3A1418 2px 5px);
+  --pg-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  background:var(--pg-bg);color:var(--pg-tx);border-radius:18px;margin:0 0 22px;padding:0 0 22px;font-family:"Manrope",system-ui,sans-serif;font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums;overflow:hidden;display:flex;flex-direction:column;gap:16px;color-scheme:dark}
+#raResumo.pg > *:not(.pg-faixa){margin:0 22px}
+:where(#raResumo) button{font:inherit;color:inherit;cursor:pointer;transition:background-color .15s ease-out,border-color .15s ease-out,color .15s ease-out}
+#raResumo.pg button:focus-visible{outline:2px solid var(--pg-sel);outline-offset:2px}
+#raResumo.pg h2,#raResumo.pg h3{font-family:"Manrope",system-ui,sans-serif;color:var(--pg-tx);margin:0}
+#raResumo .pg-mono,#raResumo .v{font-family:var(--pg-mono)}
+.pg-faixa{background:var(--pg-pn2);border-bottom:1px solid var(--pg-ln);overflow-x:auto}
+.pg-faixa ul{list-style:none;margin:0;padding:0 10px;display:flex;white-space:nowrap}
+.pg-faixa button{border:0;background:none;padding:11px 14px;display:flex;gap:10px;align-items:baseline;border-right:1px solid var(--pg-ln);min-height:44px}
+.pg-faixa button:hover{background:var(--pg-hover)}
+.pg-faixa .n{font-family:var(--pg-mono);font-weight:700;text-transform:uppercase;letter-spacing:.02em}
+.pg-faixa .v{color:var(--pg-tx2)}
+.pg-faixa .st{font-family:var(--pg-mono);font-weight:700;font-size:12.5px;color:var(--pg-verde-t)}
+.pg-faixa .st.at{color:var(--pg-verm-t)}
+.pg-topo{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between}
+.pg-topo h2{font-size:24px;font-weight:800}
+.pg-topo p{margin:4px 0 0;color:var(--pg-mut)}
+.pg-per{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:10px;background:var(--pg-pn);border:1px solid var(--pg-ln)}
+.pg-per button{min-height:40px;padding:0 14px;border:0;border-radius:8px;background:none;color:var(--pg-tx2);font-family:var(--pg-mono);font-weight:600}
+.pg-per button:hover{background:var(--pg-hover)}
+.pg-per button[aria-pressed="true"]{background:var(--pg-tx);color:var(--pg-bg);font-weight:800}
+.pg-cards{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
+.pg-card{box-sizing:border-box;min-width:0;padding:16px;border-radius:12px;text-align:left;display:flex;flex-direction:column;gap:4px;justify-content:space-between;border:1px solid var(--pg-ln);background:var(--pg-pn)}
+.pg-card:hover{background:var(--pg-hover)}
+.pg-card[aria-pressed="true"]{border:2px solid var(--pg-sel);background:var(--pg-selbg);padding:15px}
+.pg-card .r{color:var(--pg-tx2);font-weight:700}
+.pg-card .v{font-size:28px;font-weight:700;line-height:1.15}
+.pg-card .s{color:var(--pg-mut);font-size:13px}
+.pg-big{flex:1 1 380px}
+.pg-big .v{font-size:44px;line-height:1.1}
+.pg-bar{display:flex;gap:2px;height:10px;margin-top:8px}
+.pg-bar i{display:block;border-radius:4px;background:var(--pg-verde)}
+.pg-bar b{display:block;flex:1 1 auto;border-radius:4px;background:#16233B}
+.pg-big .pr{color:var(--pg-tx2);font-size:13px}
+.pg-cotas{flex:2 1 520px;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.pg-card.pg-atr{background:#140D12;border-color:#4A1D24}
+.pg-card.pg-atr[aria-pressed="true"]{border-color:var(--pg-verm-t);background:#1E1016}
+.pg-card.pg-atr .r,.pg-card.pg-atr .v{color:var(--pg-verm-t)}
+.pg-quotes{display:flex;flex-wrap:wrap;gap:10px}
+.pg-q{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;align-items:baseline;padding:10px 14px;border-radius:10px;border:1px solid var(--pg-ln);background:var(--pg-pn);text-align:left;min-height:44px;box-sizing:border-box;min-width:0}
+button.pg-q:hover{background:var(--pg-hover)}
+.pg-q .k{color:var(--pg-tx2);font-weight:600}
+.pg-q .v{font-weight:700}
+.pg-q .d{grid-column:1 / -1;color:var(--pg-mut);font-size:12.5px}
+.pg-acao{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pg-acao > span{font-size:13px;font-weight:700;color:var(--pg-mut);margin-right:4px}
+#raResumo .rp-av{border:1px solid var(--pg-ln);background:var(--pg-pn);border-radius:99px;padding:7px 14px;font-size:13px;font-weight:600;display:inline-flex;gap:8px;align-items:center;min-height:36px;text-align:left}
+#raResumo .rp-av:hover{background:var(--pg-hover)}
+#raResumo .rp-av i{width:8px;height:8px;border-radius:99px;flex:none;background:var(--c)}
+.pg-pn{padding:18px 20px;border-radius:14px;background:var(--pg-pn);border:1px solid var(--pg-ln);display:flex;flex-direction:column;gap:12px;min-width:0}
+.pg-h{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between}
+.pg-h h3{font-size:16px;font-weight:700}
+.pg-h p{margin:4px 0 0;color:var(--pg-tx2);max-width:110ch}
+.pg-leg{display:flex;flex-wrap:wrap;gap:16px;color:var(--pg-tx2)}
+.pg-leg span{display:flex;align-items:center;gap:6px}
+.pg-leg i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.pg-dias{display:flex;gap:4px;align-items:flex-end;overflow-x:auto;padding-top:4px}
+.pg-dias button{flex:1 0 22px;min-width:22px;padding:2px 0;border-radius:6px;border:1px solid transparent;background:none;display:flex;flex-direction:column;align-items:center;gap:4px}
+.pg-dias button.hoje{border-color:#2C3C5C}
+.pg-dias button[aria-pressed="true"]{border-color:var(--pg-sel);background:var(--pg-selbg)}
+.pg-dias .col{height:130px;width:100%;max-width:18px;display:flex;flex-direction:column;justify-content:flex-end;gap:2px}
+.pg-dias .col i{display:block;width:100%}
+.pg-dias .col .p{background:var(--pg-azul);border-radius:3px 3px 0 0}
+.pg-dias .col .a{background:var(--pg-hach)}
+.pg-dias .col .e{background:var(--pg-verde)}
+.pg-dias .col .z{height:2px;background:var(--pg-ln)}
+.pg-dias .d{font-family:var(--pg-mono);font-size:12px;color:var(--pg-mut)}
+.pg-dias button.hoje .d{color:var(--pg-tx);font-weight:700}
+.pg-dtxt{margin:0;padding-top:10px;border-top:1px solid var(--pg-ln);color:var(--pg-tx2)}
+.pg-lista{padding:0;overflow:hidden;gap:0}
+.pg-lista .pg-h{padding:16px 20px 12px}
+.pg-lista .pg-bts{display:flex;flex-wrap:wrap;gap:8px}
+.pg-bt{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--pg-ln);background:var(--pg-pn2);color:var(--pg-sel);font-weight:700}
+.pg-bt:hover{background:var(--pg-hover)}
+#raResumo table{width:100%;min-width:0;border-collapse:collapse;font-size:13.5px}
+#raResumo th{position:static;text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:600;color:var(--pg-mut);background:var(--pg-pn);text-align:left;padding:8px;border-bottom:1px solid var(--pg-ln);white-space:nowrap}
+#raResumo th.r{text-align:right}
+#raResumo .pg-tw th.r,#raResumo .rp-tab th.r{font-family:"Manrope",system-ui,sans-serif;text-align:right}
+#raResumo td{padding:9px 8px;border-bottom:0;border-top:1px solid var(--pg-ln);vertical-align:top;line-height:1.4}
+#raResumo tbody tr:first-child td{border-top:0}
+#raResumo tbody tr:hover td{background:var(--pg-hover)}
+#raResumo .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.pg-tw{max-height:480px;overflow:auto;border-top:1px solid var(--pg-ln)}
+#raResumo .pg-tw th{position:sticky;top:0;z-index:1}
+#raResumo .pg-tw th:first-child,#raResumo .pg-tw td:first-child{padding-left:20px}
+.pg-tw .r{text-align:right;font-family:var(--pg-mono);white-space:nowrap}
+.pg-tw .dt{font-family:var(--pg-mono);white-space:nowrap}
+.pg-tw .tg{font-size:12px;color:var(--pg-mut)}
+.pg-tw .tg.at{color:var(--pg-verm-t)}
+.pg-tw .tg.hj{color:var(--pg-verde-t)}
+.pg-tw .cl{font-weight:700}
+.pg-tw .vd{color:var(--pg-tx2)}
+.pg-ab{min-height:34px;padding:0 12px;border-radius:8px;border:1px solid var(--pg-ln);background:none;color:var(--pg-sel);font-weight:700}
+.pg-ab:hover{background:var(--pg-hover)}
+.pg-vazio{margin:0;padding:14px 20px 18px;border-top:1px solid var(--pg-ln);color:var(--pg-mut)}
+.pg-dupla{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:14px;align-items:start}
+#raResumo .rp-bloco{padding:16px 18px;border-radius:14px;background:var(--pg-pn);border:1px solid var(--pg-ln);min-width:0}
+#raResumo .rp-bloco h3{font-size:15px;font-weight:700;margin:0 0 8px}
+#raResumo .rp-atrasando h3{color:var(--pg-verm-t)}
+#raResumo .rp-kv{width:100%;border:0;border-top:1px solid var(--pg-ln);background:none;padding:10px 4px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;text-align:left;min-height:44px}
+#raResumo .rp-kv:first-of-type{border-top:0}
+#raResumo .rp-kv:hover{background:var(--pg-hover)}
+#raResumo .rp-kv .k{font-weight:700}
+#raResumo .rp-kv .v{font-weight:700;color:var(--pg-verm-t);text-align:right}
+#raResumo .rp-kv .d{grid-column:1 / -1;color:var(--pg-mut);font-size:12.5px}
+#raResumo .rp-vazio{font-size:13px;color:var(--pg-mut);margin:4px 0}
+#raResumo .rp-tw{overflow-x:auto}
+#raResumo .rp-tab{width:100%;border-collapse:collapse;font-size:13px}
+#raResumo .rp-tab th{font-size:12px;font-weight:600;color:var(--pg-mut);text-align:left;padding:6px 8px;border-bottom:1px solid var(--pg-ln);white-space:nowrap}
+#raResumo .rp-tab td{padding:8px;border-top:1px solid var(--pg-ln)}
+#raResumo .rp-tab tr:first-child td{border-top:0}
+#raResumo .rp-tab .r{text-align:right;white-space:nowrap;font-family:var(--pg-mono)}
+#raResumo .rp-tab td:last-child{white-space:nowrap}
+#raResumo .rp-tab .cel{display:none}
+#raResumo .rp-nota{font-size:12px;color:var(--pg-mut);margin:8px 0 0;line-height:1.4}
+.pg-barras{display:flex;gap:6px;align-items:flex-end;overflow-x:auto;padding-top:6px}
+.pg-barras button{flex:1 0 56px;padding:6px 2px;border-radius:10px;border:1px solid transparent;background:none;display:flex;flex-direction:column;align-items:center;gap:6px}
+.pg-barras button[aria-pressed="true"]{border-color:var(--pg-sel);background:var(--pg-selbg)}
+.pg-barras .pc{font-family:var(--pg-mono);font-size:12px;font-weight:700}
+.pg-barras .col{height:120px;width:22px;display:flex;flex-direction:column;justify-content:flex-end;gap:2px}
+.pg-barras .col i{display:block;width:22px}
+.pg-barras .m{font-family:var(--pg-mono);font-size:12px;color:var(--pg-mut)}
+.pg-barras button.hoje .m{color:var(--pg-tx);font-weight:700}
+.pg-txt{margin:0;padding-top:10px;border-top:1px solid var(--pg-ln);color:var(--pg-tx2)}
+.pg-cascata{display:flex;flex-direction:column;gap:6px}
+.pg-cascata div{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center}
+.pg-cascata .rot{flex:0 0 200px;font-weight:700}
+.pg-cascata .neg .rot{font-weight:500;color:var(--pg-tx2)}
+.pg-cascata .trilho{flex:1 1 260px;display:flex;height:16px;min-width:120px}
+.pg-cascata .trilho i{display:block;height:16px;border-radius:3px}
+.pg-cascata .val{flex:0 0 140px;text-align:right;font-family:var(--pg-mono);font-weight:700}
+.pg-cascata .neg .val{color:var(--pg-verm-t)}
 @media (max-width:820px){
-  .rp-cab{flex-direction:column;gap:2px}
-  .rp-meia{padding:12px 14px 14px}
-  /* no celular os passos ficam um embaixo do outro, com a seta para baixo entre eles */
-  .rp-passos{grid-template-columns:minmax(0,1fr)}
-  .rp-p .v{font-size:24px}
-  .rp-seta{flex-direction:row;justify-content:flex-start;gap:7px;padding:10px 0 8px 3px}
-  .rp-seta i{order:-1;width:2px;height:14px;margin-right:4px}
-  .rp-seta i::after{right:auto;left:-4px;top:auto;bottom:-3px;border-left:5px solid transparent;border-right:5px solid transparent;border-top:7px solid var(--line-strong);border-bottom:0}
-  .rp-seta small{font-size:12px}
-  .rp-lado{display:flex}
-  .rp-trav{padding:12px 14px}
-  .rp-trav .tot b{font-size:24px}
-  .rp-li{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n v" "d d"}
-  .rp-li .n{grid-area:n} .rp-li .v{grid-area:v} .rp-li .d{grid-area:d}
-  .rp-avisos{flex-direction:column;align-items:stretch}
-  /* no celular a tabela vira uma linha por construtora, com a conta escrita embaixo do nome */
-  .rp-tab thead{display:none}
-  .rp-tab td:not(:first-child){display:none}
-  .rp-tab td:first-child{font-weight:700;padding:9px 2px}
-  .rp-tab .cel{display:block;font-size:12.5px;font-weight:400;color:var(--ink-2);margin-top:2px;line-height:1.4}
-  .rp-av{border-radius:12px;min-height:44px}
+  #raResumo.pg > *:not(.pg-faixa){margin:0 12px}
+  #raResumo.pg{border-radius:14px}
+  .pg-big .v{font-size:34px}
+  .pg-dupla{grid-template-columns:minmax(0,1fr)}
+  #raResumo .rp-tab thead{display:none}
+  #raResumo .rp-tab td:not(:first-child){display:none}
+  #raResumo .rp-tab td:first-child{font-weight:700;padding:9px 2px}
+  #raResumo .rp-tab .cel{display:block;font-size:12.5px;font-weight:400;color:var(--pg-tx2);margin-top:2px;line-height:1.4}
+  .pg-cascata .rot{flex:1 1 100%}
+  .pg-cascata .val{flex:1 1 auto}
+  .pg-ab,.pg-bt{min-height:44px}
+  .pg-acao{flex-direction:column;align-items:stretch}
+  #raResumo .rp-av{border-radius:12px;min-height:44px}
+  .pg-per{flex-wrap:nowrap;overflow-x:auto;gap:2px}
+  .pg-per button{flex:1 0 auto;padding:0 6px;font-size:12.5px}
+  .pg-q{flex:1 1 100%}
+  /* lista: cada lançamento vira um bloco, com os valores à direita */
+  .pg-tw{max-height:none}
+  #raResumo .pg-tw table,#raResumo .pg-tw tbody{display:block}
+  #raResumo .pg-tw thead{display:none}
+  #raResumo .pg-tw tr{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"cl fo" "dt cm" "vd ab" "co ab";gap:2px 12px;padding:12px 16px;border-top:1px solid var(--pg-ln)}
+  #raResumo .pg-tw tbody tr:first-child{border-top:0}
+  #raResumo .pg-tw td{border:0;padding:0}
+  #raResumo .pg-tw td:first-child{padding-left:0}
+  #raResumo .pg-tw td:nth-child(1){grid-area:dt}
+  #raResumo .pg-tw td:nth-child(2){grid-area:cl}
+  #raResumo .pg-tw td:nth-child(3){grid-area:vd}
+  #raResumo .pg-tw td:nth-child(4){grid-area:co;color:var(--pg-mut)}
+  #raResumo .pg-tw td:nth-child(5){grid-area:cm;color:var(--pg-tx2);font-size:12.5px}
+  #raResumo .pg-tw td:nth-child(6){grid-area:fo;font-weight:700}
+  #raResumo .pg-tw td:nth-child(7){grid-area:ab;align-self:end;justify-self:end}
+  #raResumo .pg-tw td[data-r]::before{content:attr(data-r) " ";font-family:"Manrope",system-ui,sans-serif;font-weight:500;color:var(--pg-mut)}
+  #raResumo .pg-tw .tg{display:inline;margin-left:6px}
+  #raResumo .pg-tw tbody tr:hover td{background:none}
 }
+@media (prefers-reduced-motion: reduce){ :where(#raResumo) button{transition:none} }
+body.rp-ativo #sec-overview > #cobranca,body.rp-ativo #sec-overview > #kpis,body.rp-ativo #sec-overview > #kpiStrip,body.rp-ativo #sec-overview > #raCrmCob{display:none!important}
 `;
 const estilo = document.createElement('style'); estilo.textContent = CSS_PAINEL; document.head.appendChild(estilo);
+if(!document.querySelector('link[data-pg-fontes]')){
+  const f = document.createElement('link'); f.rel = 'stylesheet'; f.dataset.pgFontes = '1';
+  f.href = 'https://fonts.googleapis.com/css2?family=Manrope:wght@800&family=JetBrains+Mono:wght@500;600;700&display=swap';
+  document.head.appendChild(f);
+}
 
-function delta(cur, ant, fmt){
-  if(!ant && !cur) return '<span class="pill">sem movimento</span>';
-  if(!ant) return `<span>antes: nada</span>`;
-  if(ant < 0 || cur < 0) return `<span>antes ${fmt(ant)}</span>`;
-  const d = (cur - ant) / Math.abs(ant) * 100;
-  return `<span class="pill ${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toLocaleString('pt-BR', {maximumFractionDigits: 0})}%</span><span>antes ${fmt(ant)}</span>`;
+const ESTADO = {k: '', card: 'emp', dia: '', vm: ''};
+const R$ = v => R0(v);
+
+function cartao(card, extra, rot, v, s, html){
+  return `<button type="button" class="pg-card${extra ? ' ' + extra : ''}" data-card="${card}" aria-pressed="${ESTADO.card === card}"><span class="r">${rot}</span><span class="v">${v}</span><span class="s">${s}</span>${html || ''}</button>`;
 }
-function passo({rot, v, s, c, ir, neg, titulo}){
-  const tag = ir ? 'button' : 'div';
-  return `<${tag}${ir ? ` type="button" data-ir="${ir}"` : ''} class="rp-p"${titulo ? ` title="${esc(titulo)}"` : ''}><span class="r">${rot}</span><span class="v${neg ? ' neg' : ''}">${v}</span><span class="s">${s}</span>${c ? `<span class="c">${c}</span>` : ''}</${tag}>`;
+function tagPrazo(t, x, hoje){
+  const {s, p} = x;
+  if(p.dataRecebimento < hoje){ const n = dias(p.dataRecebimento, hoje); return `<div class="tg at">atrasada ${pl(n, 'dia', 'dias')}</div>`; }
+  if(p.dataRecebimento === hoje) return '<div class="tg hj">prazo hoje</div>';
+  const m = t.motor;
+  return `<div class="tg">${esc(p.programado ? 'cronograma' : (m.regra && m.textoRegra ? m.textoRegra(m.regra(s.construtora)).toLowerCase() : ''))}</div>`;
 }
-const seta = (txt, leg) => `<div class="rp-seta" aria-hidden="true"><span>${txt || ''}</span><i></i>${txt && leg ? `<small>${leg}</small>` : ''}</div>`;
+const venda = s => esc([s.construtora, s.unidade ? 'un. ' + s.unidade : ''].filter(Boolean).join(' · '));
+const abrir = x => `<button type="button" class="pg-ab" data-ir="venda:${esc(x.s.id)}:${x.p.idx}" aria-label="Abrir a venda de ${esc(x.s.cliente || 'cliente')}">Abrir</button>`;
+const quando = d => { const x = pd(d); return x ? `${SEM[x.getDay()]} ${dm(d)}` : '–'; };
+
+function lista(t, M, D, hoje, A){
+  const c = ESTADO.card;
+  let tit = '', sub = '', bts = '', cab = '', linhas = [];
+  if(c === 'emp' || c === 'cor' || c === 'atr'){
+    const base = c === 'atr' ? A : c === 'cor' ? D.certo.filter(x => x.p.corretor > 0.005).slice().sort((a, b) => String(a.s.corretor).localeCompare(String(b.s.corretor)) || a.p.dataRecebimento.localeCompare(b.p.dataRecebimento)) : D.certo;
+    tit = c === 'atr' ? 'Atrasado hoje pelas construtoras' : c === 'cor' ? `Quanto cada corretor recebe em ${M.nome}` : `Quem a construtora ainda vai pagar em ${M.nome}`;
+    sub = c === 'atr' ? 'O cliente já pagou, o prazo da construtora passou e a comissão não entrou.' : c === 'cor' ? (D.porCor.length ? D.porCor.map(([n, v]) => `${esc(n)} ${R$(v)}`).join(', ') + '.' : '') : 'O cliente já pagou. Prazo: o "Como paga" de cada construtora, ou a data do cronograma da venda.';
+    if(c === 'atr') bts = `<div class="pg-bts"><button type="button" class="pg-bt" data-ir="cobrancas">Cobrar as construtoras</button><button type="button" class="pg-bt" data-ir="atrasado">Ver em Recebimentos</button></div>`;
+    cab = `<tr><th scope="col">Prazo</th><th scope="col">Cliente</th><th scope="col">Venda</th><th scope="col">Corretor</th><th scope="col" class="r">Comissão</th><th scope="col" class="r">${c === 'cor' ? 'Do corretor' : 'Da Fortal'}</th><th scope="col"><span class="sr">Abrir</span></th></tr>`;
+    linhas = base.map(x => `<tr data-linha><td class="dt">${quando(x.p.dataRecebimento)}${tagPrazo(t, x, hoje)}</td><td class="cl">${esc(x.s.cliente || 'Sem nome')}</td><td class="vd">${venda(x.s)}</td><td>${esc(x.s.corretor || '')}</td><td class="r" data-r="Comissão">${R$(x.p.comissao)}</td><td class="r" data-r="${c === 'cor' ? 'Do corretor' : 'Da Fortal'}">${R$(c === 'cor' ? x.p.corretor : x.p.empresa)}</td><td>${abrir(x)}</td></tr>`);
+  } else {
+    const parc = c === 'parc', base = parc ? D.parc : D.ent;
+    tit = parc ? `Parcelas dos clientes em ${M.nome}` : `Entradas dos clientes em ${M.nome}`;
+    sub = parc ? 'Ainda sem pagamento confirmado. Quando o cliente pagar, a comissão passa para "Fortal recebe".' : 'A comissão de cada venda só anda quando o cliente paga a entrada.';
+    bts = `<div class="pg-bts"><button type="button" class="pg-bt" data-ir="${parc ? 'cliente' : 'aguardando'}">Ver em Recebimentos</button></div>`;
+    cab = `<tr><th scope="col">Vence em</th><th scope="col">Cliente</th><th scope="col">Venda</th><th scope="col">Corretor</th><th scope="col" class="r">${parc ? 'Parcela' : 'Entrada'}</th><th scope="col" class="r">${parc ? 'Comissão' : 'Libera'}</th><th scope="col"><span class="sr">Abrir</span></th></tr>`;
+    linhas = base.map(x => { const d = parc ? x.p.dataCliente : x.s.dataEntrada; return `<tr data-linha><td class="dt">${quando(d)}${d < hoje ? '<div class="tg at">vencida</div>' : ''}</td><td class="cl">${esc(x.s.cliente || 'Sem nome')}</td><td class="vd">${venda(x.s)}</td><td>${esc(x.s.corretor || '')}</td><td class="r" data-r="${parc ? 'Parcela' : 'Entrada'}">${R$(x.p.valorCliente)}</td><td class="r" data-r="${parc ? 'Comissão' : 'Libera'}">${R$(x.p.comissao)}</td><td>${abrir(x)}</td></tr>`; });
+  }
+  return `<section class="pg-pn pg-lista" aria-label="${esc(tit)}"><div class="pg-h"><div><h3>${tit}</h3>${sub ? `<p>${sub}</p>` : ''}</div>${bts}</div>`
+    + (linhas.length ? `<div class="pg-tw"><table><thead>${cab}</thead><tbody>${linhas.join('')}</tbody></table></div>` : `<p class="pg-vazio">Nada para mostrar em ${c === 'atr' ? 'atraso agora' : M.nome}.</p>`)
+    + `</section>`;
+}
+
+// "Pede ação hoje": cobranças vencidas há mais de 30 dias e vendas do CRM esperando revisão (só o dono vê o CRM)
+function acoes(L, hoje){
+  const av = [];
+  const v30 = L.filter(({p}) => !p.pago && ((p.status === 'atrasado' && p.dataRecebimento && dias(p.dataRecebimento, hoje) > 30) || (p.status === 'cliente' && p.dataCliente && dias(p.dataCliente, hoje) > 30)));
+  if(v30.length) av.push(`<button type="button" class="rp-av" data-ir="cobrancas" style="--c:var(--pg-verm)"><i></i><span><b>${pl(v30.length, 'cobrança vencida', 'cobranças vencidas')}</b> há mais de 30 dias (${curto(v30.reduce((a, x) => a + x.p.comissao, 0))})</span></button>`);
+  const crmN = numeroCrm(); crmVisto = crmN;
+  if(crmN) av.push(`<button type="button" class="rp-av" data-ir="crm" style="--c:#F5B544"><i></i><span><b>${pl(crmN, 'venda do CRM', 'vendas do CRM')}</b> esperando revisão</span></button>`);
+  return av.length ? `<div class="pg-acao" role="group" aria-label="Pede ação hoje"><span>Pede ação hoje</span>${av.join('')}</div>` : '';
+}
+// o número do botão do CRM chega depois do desenho e o app o repinta a cada atualização (20 s), mesmo igual:
+// o Painel só se redesenha quando o número muda
+let obsCrm = null, crmVisto = 0;
+function numeroCrm(){ const b = nivel() === 'admin' ? $('raCrmN') : null; return b && !b.hidden ? parseInt(b.textContent, 10) || 0 : 0; }
+function vigiarCrm(){
+  if(obsCrm) return;
+  const b = $('raCrmN'); if(!b) return;
+  obsCrm = new MutationObserver(() => { const s = $('sec-overview'); if(s && s.classList.contains('active') && $('raResumo') && numeroCrm() !== crmVisto) desenhar(); });
+  obsCrm.observe(b, {attributes: true, childList: true, characterData: true, subtree: true});
+}
+
+function textoDia(M, d, o){
+  const x = new Date(M.ano, M.mm - 1, +d), tot = o.e + o.a + o.p;
+  return `${SEM[x.getDay()]} ${d}/${String(M.mm).padStart(2, '0')}: ` + (tot ? [o.e ? `entrou ${R$(o.e)}` : '', o.a ? `atrasado ${R$(o.a)}` : '', o.p ? `no prazo ${R$(o.p)}` : ''].filter(Boolean).join(', ') : 'nada previsto');
+}
+function graficoMes(M, D, hoje){
+  const ds = Array.from({length: M.dias}, (_, i) => String(i + 1).padStart(2, '0')), max = Math.max(1, ...ds.map(d => D.dd[d].e + D.dd[d].a + D.dd[d].p));
+  const h = x => x ? Math.max(3, Math.round(x / max * 124)) : 0;
+  const hj = M.atual ? hoje.slice(8, 10) : '';
+  const tE = ds.reduce((a, d) => a + D.dd[d].e, 0), tA = ds.reduce((a, d) => a + D.dd[d].a, 0), tP = ds.reduce((a, d) => a + D.dd[d].p, 0);
+  const bar = ds.map(d => { const o = D.dd[d], tot = o.e + o.a + o.p, sel = ESTADO.dia === d;
+    return `<button type="button" data-dia="${d}" data-e="${o.e.toFixed(2)}" data-a="${o.a.toFixed(2)}" data-p="${o.p.toFixed(2)}" class="${d === hj ? 'hoje' : ''}" aria-pressed="${sel}" aria-label="${esc(textoDia(M, d, o))}"><span class="col" aria-hidden="true">${o.p ? `<i class="p" style="height:${h(o.p)}px"></i>` : ''}${o.a ? `<i class="a" style="height:${h(o.a)}px"></i>` : ''}${o.e ? `<i class="e" style="height:${h(o.e)}px"></i>` : ''}${tot ? '' : '<i class="z"></i>'}</span><span class="d">${d === hj ? 'hoje' : d}</span></button>`; }).join('');
+  const txt = ESTADO.dia && D.dd[ESTADO.dia] ? textoDia(M, ESTADO.dia, D.dd[ESTADO.dia]) : `No mês: entrou ${R$(tE)}, atrasado ${R$(tA)}, no prazo ${R$(tP)}. Passe o mouse ou toque num dia.`;
+  return `<section class="pg-pn" aria-label="${esc(M.titulo)}, dia a dia"><div class="pg-h"><h3>${esc(M.titulo)}, dia a dia <span style="font-weight:500;color:var(--pg-mut)">(comissão total, Fortal e corretores)</span></h3>`
+    + `<div class="pg-leg"><span><i style="background:var(--pg-verde)"></i>Entrou</span><span><i style="background:var(--pg-hach)"></i>Atrasado</span><span><i style="background:var(--pg-azul)"></i>No prazo</span></div></div>`
+    + `<div class="pg-dias">${bar}</div><p class="pg-dtxt" aria-live="polite">${txt}</p></section>`;
+}
+
+function blocoVista(V){
+  const sel = V.find(x => x.k === ESTADO.vm) || [...V].reverse().find(x => x.n) || V[V.length - 1];
+  const pc = x => x.n ? Math.round(x.vista / x.n * 100) : 0;
+  const bar = V.map(x => { const a = x.n ? x.vista / x.n : 0, b = x.n ? 1 - a : 0, H = 112;
+    return `<button type="button" data-mes="${x.k}" data-n="${x.n}" data-vista="${x.vista}" aria-pressed="${x === sel}" aria-label="${esc(`${cap(MESES[+x.k.slice(5, 7) - 1])} de ${x.k.slice(0, 4)}: ${x.vista} de ${x.n} vendas com a comissão à vista`)}"><span class="pc">${x.n ? pc(x) + '%' : '–'}</span><span class="col" aria-hidden="true">${b ? `<i style="height:${Math.round(b * H)}px;background:var(--pg-lar);border-radius:${a ? '3px 3px 0 0' : '3px 3px 0 0'}"></i>` : ''}${a ? `<i style="height:${Math.round(a * H)}px;background:var(--pg-azul);border-radius:${b ? '0' : '3px 3px 0 0'}"></i>` : ''}${x.n ? '' : '<i style="height:2px;background:var(--pg-ln)"></i>'}</span><span class="m">${MES3[+x.k.slice(5, 7) - 1]}/${x.k.slice(2, 4)}</span></button>`; }).join('');
+  const nomeSel = `${cap(MESES[+sel.k.slice(5, 7) - 1])} de ${sel.k.slice(0, 4)}`;
+  const txt = sel.n ? `${nomeSel}: ${sel.vista} de ${pl(sel.n, 'venda', 'vendas')} com a comissão à vista (${pc(sel)}%), ${sel.v ? Math.round(sel.vVista / sel.v * 100) : 0}% da comissão. Parceladas: ${sel.n - sel.vista}.` : `${nomeSel}: nenhuma venda.`;
+  return `<section class="pg-pn pg-vista" aria-label="Comissão à vista ou parcelada, por mês de venda"><div class="pg-h"><div><h3>Comissão à vista ou parcelada, por mês de venda</h3><p>À vista: a comissão num pagamento só. Parcelada: dois pagamentos ou mais. O número em cima é a parte à vista.</p></div>`
+    + `<div class="pg-leg"><span><i style="background:var(--pg-azul)"></i>À vista</span><span><i style="background:var(--pg-lar)"></i>Parcelada</span></div></div>`
+    + `<div class="pg-barras">${bar}</div><p class="pg-txt" aria-live="polite">${txt}</p></section>`;
+}
+
+function blocoAno(t, L, hoje){
+  const ano = +hoje.slice(0, 4), RA = anoRadar(L, ano), maxR = Math.max(1, ...RA.map(x => x.v));
+  const tot = RA.reduce((a, x) => a + x.v, 0), totEmp = RA.reduce((a, x) => a + x.emp, 0);
+  const radar = `<section class="pg-pn pg-ano-radar" aria-label="Comissão que entrou pelo Radar em ${ano}"><div class="pg-h"><div><h3>Comissão que entrou em ${ano}, pelo Radar</h3><p>Pela data da baixa de cada recebimento: ${R$(tot)} no ano, ${R$(totEmp)} da Fortal.</p></div>`
+    + `<div class="pg-leg"><span><i style="background:var(--pg-verde)"></i>Entrou</span></div></div>`
+    + `<div class="pg-barras">${RA.map((x, i) => `<button type="button" class="${i === +hoje.slice(5, 7) - 1 ? 'hoje' : ''}" data-mes="${ano}-${String(i + 1).padStart(2, '0')}" data-v="${x.v.toFixed(2)}" aria-label="${esc(`${cap(MESES[i])}: entrou ${R$(x.v)}, ${R$(x.emp)} da Fortal`)}"><span class="pc">${x.v ? curto(x.v).replace('R$ ', '') : '–'}</span><span class="col" aria-hidden="true">${x.v ? `<i style="height:${Math.max(3, Math.round(x.v / maxR * 112))}px;background:var(--pg-verde);border-radius:3px 3px 0 0"></i>` : '<i style="height:2px;background:var(--pg-ln)"></i>'}</span><span class="m">${MES3[i]}</span></button>`).join('')}</div></section>`;
+  let caixa = '';
+  const M = CX.M;
+  if(M){
+    let C = null; try{ C = cascata(M, ano); }catch(e){ console.error(e); }
+    if(C && !C.comMov.some(Boolean)){
+      caixa = `<section class="pg-pn pg-semcx"><p style="margin:0;color:var(--pg-mut)">Ainda não tem extrato de ${ano} lançado na aba Caixa. Quando tiver, aparece aqui para onde foi o dinheiro.</p></section>`;
+    } else if(C){
+      const topo = Math.max(1, C.linhas[0].v); let nivelC = 0;
+      const lin = C.linhas.map(x => { let ini, larg;
+        if(x.t === 'pos' || x.t === 'sub'){ ini = 0; larg = Math.max(0, x.v); nivelC = x.v; } else { nivelC += x.v; ini = Math.max(0, nivelC); larg = Math.abs(x.v); }
+        const fundo = x.t === 'neg' ? 'var(--pg-hach)' : x.t === 'sub' ? 'var(--pg-azul)' : 'var(--pg-verde)';
+        return `<div class="${x.t === 'neg' ? 'neg' : ''}" data-linha="${x.l}" data-v="${x.v.toFixed(2)}"><span class="rot">${x.rot}</span><span class="trilho" aria-hidden="true"><i style="flex:0 0 ${(ini / topo * 100).toFixed(2)}%;background:none"></i><i style="flex:0 0 ${(Math.min(larg, topo) / topo * 100).toFixed(2)}%;background:${fundo}"></i></span><span class="val">${R$(x.v)}</span></div>`; }).join('');
+      const ult = M.ultimoDia ? dmy(M.ultimoDia) : '';
+      const maxL = Math.max(1, ...C.liq.map(v => Math.abs(v)));
+      caixa = `<section class="pg-pn" aria-label="Para onde foi o dinheiro de ${ano}"><div class="pg-h"><div><h3>Para onde foi o dinheiro de ${ano}</h3><p>Pelo extrato do Nubank lançado na aba Caixa${ult ? `, até ${ult}` : ''}.</p></div></div><div class="pg-cascata">${lin}</div></section>`
+        + `<section class="pg-pn" aria-label="Líquido da Fortal mês a mês"><div class="pg-h"><div><h3>Líquido da Fortal, mês a mês</h3><p>Comissão que entrou menos corretores e parceiros, pelo extrato.</p></div></div>`
+        + `<div class="pg-barras">${C.liq.map((v, i) => `<button type="button" aria-label="${esc(`${cap(MESES[i])}: líquido ${R$(v)}`)}"><span class="pc">${C.comMov[i] ? curto(v).replace('R$ ', '') : '–'}</span><span class="col" aria-hidden="true">${C.comMov[i] && v ? `<i style="height:${Math.max(3, Math.round(Math.abs(v) / maxL * 112))}px;background:${v < 0 ? 'var(--pg-hach)' : 'var(--pg-azul)'};border-radius:3px 3px 0 0"></i>` : '<i style="height:2px;background:var(--pg-ln)"></i>'}</span><span class="m">${MES3[i]}</span></button>`).join('')}</div></section>`;
+    }
+  } else if(CX.erro){
+    caixa = `<section class="pg-pn"><p style="margin:0;color:var(--pg-mut)">Não foi possível ler o Caixa agora. O que entrou pelo Radar está acima.</p></section>`;
+  }
+  return radar + caixa;
+}
 
 function desenhar(){
   const t = telas(); const sec = $('sec-overview');
-  if(!t || !t.motor || !t.periodo || !sec) return;
+  if(!t || !t.motor || !sec) return;
   let el = $('raResumo');
   if(nivel() !== 'admin' && nivel() !== 'time'){ if(el) el.remove(); document.body.classList.remove('rp-ativo'); return; }
   if(!el){
-    el = document.createElement('div'); el.id = 'raResumo'; el.className = 'rp';
+    el = document.createElement('div'); el.id = 'raResumo';
     sec.insertBefore(el, sec.firstChild);
-    el.addEventListener('click', e => { const b = e.target.closest('[data-ir]'); if(b) ir(b.dataset.ir); });
+    el.addEventListener('click', e => {
+      const per = e.target.closest('[data-per]'); if(per){ ESTADO.k = per.dataset.per; ESTADO.dia = ''; desenhar(); return; }
+      const cd = e.target.closest('[data-card]'); if(cd){ ESTADO.card = cd.dataset.card; desenhar(); return; }
+      const dia = e.target.closest('[data-dia]'); if(dia){ marcarDia(el, dia.dataset.dia); return; }
+      const vm = e.target.closest('.pg-vista [data-mes]'); if(vm){ ESTADO.vm = vm.dataset.mes; desenhar(); return; }
+      const b = e.target.closest('[data-ir]'); if(b) ir(b.dataset.ir);
+    });
+    const passar = e => { const dia = e.target.closest && e.target.closest('[data-dia]'); if(dia) marcarDia(el, dia.dataset.dia); };
+    el.addEventListener('mouseover', passar); el.addEventListener('focusin', passar);
   }
+  el.className = 'pg';
   lerCaixa();
-  const J = janela(t);
-  const V = vendasDe(t, J.ini, J.fim), V0 = vendasDe(t, J.ini0, J.fim0);
-  const A = agora(t);
-  const M = CX.M;
-  const titulo = J.mes ? `Resumo de ${J.nome}${J.ano !== +J.ini0.slice(0, 4) || !J.atual ? ' de ' + J.ano : ''}` : `Resumo de ${J.ano}`;
-  // caixa: até o último dia de extrato
-  let K = null, K0 = null, fimCx = null;
-  if(M && M.ultimoDia){
-    fimCx = M.ultimoDia < J.fim ? M.ultimoDia : J.fim;
-    if(fimCx >= J.ini){
-      K = caixaEntre(M, J.ini, fimCx);
-      const parcialCx = fimCx < J.fimMes;
-      K0 = caixaEntre(M, J.ini0, parcialCx ? antes(fimCx, !!J.mes) : J.fim0);
-    }
-  }
-  const ant = J.mes ? `${J.nome0}${J.ano0 !== J.ano ? ' de ' + J.ano0 : ''}` : J.nome0;
-  const cab = `<div class="rp-cab"><h2>${esc(titulo)}</h2><p>${J.futuro ? 'Período ainda não começou.' : J.atual ? `Até ${dm(J.fim)}. Cada número comparado com o mesmo trecho de ${esc(ant)}.` : `${J.mes ? 'Mês inteiro' : 'Ano inteiro'}, comparado com ${esc(ant)}.`}</p></div>`;
-  const ate = f => J.mes ? `1º a ${dm(f)}` : `1º/1 a ${dm(f)}`;
-
-  // 1. caminho do dinheiro
-  const vendasTxt = V.n ? `${pl(V.n, 'venda', 'vendas')}${V.un !== V.n ? ` (${pl(V.un, 'unidade', 'unidades')})` : ''}${V.dn ? ` · ${pl(V.dn, 'distrato', 'distratos')}` : ''}` : (V.dn ? pl(V.dn, 'distrato', 'distratos') : 'nenhuma venda');
-  const p1 = passo({rot: 'Vendemos', v: curto(V.vgv), s: vendasTxt, c: delta(V.vgv, V0.vgv, curto), ir: 'vendas', titulo: `VGV ${R0(V.vgv)} · antes ${R0(V0.vgv)}`});
-  const p2 = passo({rot: 'Ganhamos', v: curto(V.com), s: V.com ? `de comissão · ${curto(V.emp)} na empresa` : 'de comissão', c: delta(V.com, V0.com, curto), ir: 'lucro', titulo: `Comissão ${R0(V.com)} · lucro da empresa ${R0(V.emp)} (${pct(V.emp, V.vgv)} do VGV)`});
-  let p3, p4, metaCx;
-  if(K){
-    p3 = passo({rot: 'Recebemos', v: curto(K.receita), s: 'de comissão na conta', c: delta(K.receita, K0.receita, curto), ir: 'caixa', titulo: `Comissão que entrou ${R0(K.receita)} · antes ${R0(K0.receita)}`});
-    p4 = passo({rot: 'Sobrou', v: curto(K.resultado), neg: K.resultado < 0, s: K.resultado < 0 ? 'repasses e custos passaram o que entrou' : 'depois de repasses e custos', c: delta(K.resultado, K0.resultado, curto), ir: 'margem', titulo: `Resultado operacional ${R0(K.resultado)} · antes ${R0(K0.resultado)}`});
-    metaCx = `Pelo extrato da conta${J.atual || fimCx < J.fimMes ? ' · ' + ate(fimCx) : ''}`;
-  } else {
-    const msg = CX.sem ? 'o caixa não está disponível' : CX.erro ? 'não foi possível ler o caixa' : M ? 'sem extrato do período' : 'lendo o caixa…';
-    p3 = passo({rot: 'Recebemos', v: '–', s: msg}); p4 = passo({rot: 'Sobrou', v: '–', s: msg});
-    metaCx = 'Pelo extrato da conta';
-  }
-  const caminho = `<div class="rp-caminho">`
-    + `<div class="rp-meia"><small>Pela data da venda${J.atual ? ' · ' + ate(J.fim) : ''}</small><div class="rp-passos">${p1}${seta(V.vgv ? pct(V.com, V.vgv) : '', 'do VGV')}${p2}</div></div>`
-    + `<div class="rp-meia"><small>${metaCx}</small><div class="rp-passos">${p3}${seta(K && K.receita > 0 ? pct(K.resultado, K.receita, 0) : '', 'margem')}${p4}</div></div>`
-    + `</div>`;
-
-  // 2. está travado
-  const tot = A.atr.v + A.cli.v + A.ent.v;
-  const li = (k, cor, rot, v, n, d) => n
-    ? `<button type="button" class="rp-li" data-ir="${k}"><span class="n"><i style="background:${cor}"></i>${rot}</span><span class="v">${curto(v)}</span><span class="d">${d}</span></button>`
-    : `<div class="rp-li vazio"><span class="n"><i style="background:${cor};opacity:.35"></i>${rot}</span><span class="v">nada</span><span class="d"></span></div>`;
-  const vel = A.velho;
-  const velTxt = !vel ? '' : vel.k === 'ent'
-    ? `Mais antiga: <b>${pl(vel.dias, 'dia', 'dias')}</b> · entrada de ${esc(vel.s.cliente || 'cliente')} (${esc(vel.s.construtora || '')}), venceu em ${dm(vel.venc)}.`
-    : `Mais antiga: <b>${pl(vel.dias, 'dia', 'dias')}</b> · ${esc(vel.p.idx === 0 && !vel.p.semEntrada ? 'entrada' : vel.p.tipo.toLowerCase())} de ${esc(vel.s.cliente || 'cliente')} (${esc(vel.s.construtora || '')}), ${vel.k === 'atr' ? `a construtora devia ter repassado em ${dm(vel.p.dataRecebimento)}` : `o cliente devia ter pago em ${dm(vel.p.dataCliente)}`}.`;
-  const trav = `<div class="rp-trav${tot ? '' : ' zero'}"><h3>Está travado</h3>`
-    + `<div class="tot"><b>${tot ? curto(tot) : 'Nada'}</b><span>${tot ? 'de comissão que já devia ter entrado' : 'Nenhuma comissão atrasada agora.'}</span></div>`
-    + `<div class="rp-ls">`
-    + li('atrasado', 'var(--rp-atr)', 'Construtora não repassou', A.atr.v, A.atr.n, `${pl(A.atr.n, 'lançamento', 'lançamentos')} · ${pl(A.atr.cons, 'construtora', 'construtoras')} · até ${pl(A.atr.dias, 'dia', 'dias')}`)
-    + li('cliente', 'var(--rp-cli)', 'Parcela sem confirmação', A.cli.v, A.cli.n, `${pl(A.cli.n, 'parcela', 'parcelas')} · ${pl(A.cli.clientes, 'cliente', 'clientes')} · até ${pl(A.cli.dias, 'dia', 'dias')}`)
-    + li('aguardando', 'var(--rp-agu)', 'Entrada vencida', A.ent.v, A.ent.n, `${pl(A.ent.n, 'venda', 'vendas')} · ${curto(A.ent.total)} de comissão esperando a entrada`)
-    + `</div>`
-    + (velTxt ? `<div class="rp-velho">${velTxt}</div>` : '')
-    + `<div class="rp-bts"><button type="button" class="btn sm primary" data-ir="cobrancas">Abrir cobranças</button><button type="button" class="btn sm" data-ir="${A.atr.n ? 'atrasado' : A.cli.n ? 'cliente' : 'areceber'}">Ver no cronograma</button></div>`
-    + `</div>`;
-
-  // 3. vamos receber e caixa
-  const receber = `<div class="rp-bloco"><h3>Vamos receber</h3>`
-    + `<button type="button" class="rp-kv" data-ir="semana"><span class="k">Esta semana, até ${dm(A.dom)}</span><span class="v">${curto(A.semanaV.v)}</span><span class="d">${A.semanaV.n ? pl(A.semanaV.n, 'lançamento previsto', 'lançamentos previstos') : 'nada previsto até lá'}</span></button>`
-    + `<button type="button" class="rp-kv" data-ir="areceber"><span class="k">Próximos 30 dias</span><span class="v">${curto(A.prox.v)}</span><span class="d">${pl(A.prox.n, 'lançamento', 'lançamentos')} · ${curto(A.prox.emp)} ficam na empresa</span></button>`
-    + `</div>`;
-  let caixa = '';
-  if(M){
-    const disp = (M.saldoConta || 0) + (M.caixinha ? M.caixinha.estimada : 0);
-    const anoS = String(J.ano);
-    const fimAno = M.ultimoDia && M.ultimoDia.startsWith(anoS) ? M.ultimoDia : `${anoS}-12-31`;
-    const KA = caixaEntre(M, `${anoS}-01-01`, fimAno);
-    caixa = `<div class="rp-bloco"><h3>Caixa</h3>`
-      + `<button type="button" class="rp-kv" data-ir="caixa"><span class="k">Caixa da empresa</span><span class="v">${M.saldoConta == null ? '–' : curto(disp)}</span><span class="d">${M.saldoConta == null ? 'importe um extrato para ver o saldo' : M.caixinha ? `caixinha ${curto(M.caixinha.estimada)} e conta ${curto(M.saldoConta)}, em ${dm(M.ultimoDia)}` : `conta ${curto(M.saldoConta)} em ${dm(M.ultimoDia)} · caixinha não informada`}</span></button>`
-      + `<button type="button" class="rp-kv" data-ir="caixa"><span class="k">Retiradas dos sócios em ${anoS}</span><span class="v">${curto(KA.socios)}</span><span class="d">${KA.resultado > 0 ? `${pct(KA.socios, KA.resultado, 0)} do resultado operacional do ano (${curto(KA.resultado)})` : 'retiradas menos aportes'}</span></button>`
+  const hoje = t.hoje(), MS = meses(hoje);
+  if(!ESTADO.k || (ESTADO.k !== 'ano' && !MS.some(x => x.k === ESTADO.k))) ESTADO.k = MS[0].k;
+  const L = lancamentos(t);
+  const A = L.filter(x => !x.p.pago && x.p.status === 'atrasado').sort((a, b) => a.p.dataRecebimento.localeCompare(b.p.dataRecebimento));
+  const F = faixa(L);
+  const faixaHtml = `<div class="pg-faixa" role="region" aria-label="Construtoras: quanto falta receber e quem está atrasado"><ul>`
+    + (F.length ? F.map(g => `<li><button type="button" data-ir="cons:${esc(g.nome)}" aria-label="${esc(`${g.nome}: falta receber ${R$(g.v)}${g.n ? `, ${pl(g.n, 'pagamento atrasado', 'pagamentos atrasados')}` : ', em dia'}`)}"><span class="n">${esc(g.nome)}</span><span class="v">${R$(g.v)}</span><span class="st${g.n ? ' at' : ''}">${g.n ? `▼ ${g.n} ${g.n === 1 ? 'atrasado' : 'atrasados'}` : '● em dia'}</span></button></li>`).join('') : '<li style="padding:12px 14px;color:var(--pg-mut)">Nada a receber das construtoras.</li>')
+    + `</ul></div>`;
+  const anoSel = ESTADO.k === 'ano';
+  const per = `<div class="pg-per" role="group" aria-label="Período">${MS.map(x => `<button type="button" data-per="${x.k}" aria-pressed="${ESTADO.k === x.k}">${x.rot}</button>`).join('')}<button type="button" data-per="ano" aria-pressed="${anoSel}">Ano ${hoje.slice(0, 4)}</button></div>`;
+  let corpo = '';
+  if(!anoSel){
+    const M = MS.find(x => x.k === ESTADO.k), D = doMes(L, M, hoje);
+    const pctE = (D.entrouEmp + D.emp) ? D.entrouEmp / (D.entrouEmp + D.emp) * 100 : 0;
+    const sub = M.atual ? `Hoje, ${dm(hoje)}. O que entra, o que já entrou e o que está atrasado no mês.` : 'O que já está certo para o mês e o que ainda depende do cliente pagar.';
+    const topo = `<div class="pg-topo"><div><h2>${esc(M.titulo)}</h2><p>${sub}</p></div>${per}</div>`;
+    const big = `<button type="button" class="pg-card pg-big" data-card="emp" aria-pressed="${ESTADO.card === 'emp'}"><span class="r">Fortal recebe em ${M.nome}</span><span class="v">${R$(D.emp)}</span>`
+      + `<span class="s">O cliente já pagou. Falta a construtora pagar a Fortal. Já sem a parte dos corretores.</span>`
+      + `<span class="pg-bar" aria-hidden="true">${pctE ? `<i style="flex:0 0 ${pctE.toFixed(1)}%"></i>` : ''}<b></b></span>`
+      + `<span class="pr">${D.entrouEmp ? `Já entraram ${R$(D.entrouEmp)} da Fortal neste mês.` : 'Nada entrou ainda neste mês.'}${D.entEmp ? ` Mais ${R$(D.entEmp)} se as entradas que faltam forem pagas.` : ''}</span></button>`;
+    const cotas = `<div class="pg-cotas">`
+      + cartao('cor', '', 'Vai para os corretores', R$(D.cor), D.porCor.length ? `${pl(D.porCor.length, 'corretor recebe', 'corretores recebem')}.` : 'Nenhum corretor recebe ainda.')
+      + cartao('parc', '', 'Parcelas em aberto', R$(D.parcCli), D.parc.length ? `${pl(D.parc.length, 'parcela', 'parcelas')} dos clientes. ${D.parc.length === 1 ? 'Gera' : 'Geram'} ${R$(D.parcCom)} de comissão.` : 'Nenhuma parcela em aberto.')
+      + cartao('ent', '', 'Entradas em aberto', R$(D.entCli), D.ent.length ? `${pl(D.ent.length, 'entrada', 'entradas')}. ${D.ent.length === 1 ? 'Libera' : 'Liberam'} ${R$(D.entCom)} de comissão.` : `Nenhuma entrada vence ${M.atual ? 'até o fim do mês' : 'neste mês'}.`)
+      + cartao('atr', 'pg-atr', 'Atrasado hoje pelas construtoras', R$(A.reduce((a, x) => a + x.p.comissao, 0)), A.length ? `${pl(A.length, 'pagamento passou', 'pagamentos passaram')} do prazo e não ${A.length === 1 ? 'entrou' : 'entraram'}.` : 'Nada atrasado.')
       + `</div>`;
+    const dom = domingo(hoje);
+    const sem = L.filter(x => !x.p.pago && !['atrasado', 'cliente', 'aguardando'].includes(x.p.status) && x.p.dataRecebimento && x.p.dataRecebimento >= hoje && x.p.dataRecebimento <= dom);
+    const semV = sem.reduce((a, x) => a + x.p.comissao, 0);
+    const V = M.atual ? vendasDe(t, `${M.k}-01`, hoje) : null;
+    const quotes = M.atual ? `<div class="pg-quotes"><button type="button" class="pg-q" data-ir="semana"><span class="k">Esta semana, até ${dm(dom)}</span><span class="v">${curto(semV)}</span><span class="d">${sem.length ? pl(sem.length, 'lançamento previsto', 'lançamentos previstos') : 'nada previsto até lá'}</span></button>`
+      + `<div class="pg-q"><span class="k">Vendas de ${M.nome} até hoje</span><span class="v">${pl(V.n, 'venda', 'vendas')}</span><span class="d">VGV ${curto(V.vgv)} · comissão ${curto(V.com)} · ${curto(V.emp)} da Fortal</span></div></div>` : '';
+    corpo = topo + acoes(L, hoje) + `<div class="pg-cards">${big}${cotas}</div>` + quotes + graficoMes(M, D, hoje) + lista(t, M, D, hoje, A);
+  } else {
+    corpo = `<div class="pg-topo"><div><h2>Ano de ${hoje.slice(0, 4)}</h2><p>O acumulado do ano: o que entrou pelo Radar e, pelo extrato, para onde foi o dinheiro.</p></div>${per}</div>` + acoes(L, hoje) + blocoAno(t, L, hoje);
   }
-  const meio = `<div class="rp-meio">${trav}<div class="rp-lado">${receber}${caixa}</div></div>`;
-
-  // 5. avisos do dia
-  const av = [];
-  if(A.repasse.n) av.push(`<button type="button" class="rp-av" data-ir="repasses" style="--c:var(--blue)"><i></i><span><b>${curto(A.repasse.v)}</b> para repassar a ${pl(A.repasse.corretores, 'corretor', 'corretores')}: já recebemos e ainda não pagamos</span></button>`);
-  if(A.vencidas30.n) av.push(`<button type="button" class="rp-av" data-ir="cobrancas" style="--c:var(--crit)"><i></i><span><b>${pl(A.vencidas30.n, 'cobrança vencida', 'cobranças vencidas')}</b> há mais de 30 dias (${curto(A.vencidas30.v)})</span></button>`);
-  const crmN = nivel() === 'admin' ? (() => { const b = $('raCrmN'); return b && !b.hidden ? parseInt(b.textContent, 10) || 0 : 0; })() : 0;
-  if(crmN) av.push(`<button type="button" class="rp-av" data-ir="crm" style="--c:var(--warn)"><i></i><span><b>${pl(crmN, 'venda do CRM', 'vendas do CRM')}</b> ${crmN === 1 ? 'esperando' : 'esperando'} revisão</span></button>`);
-  const avisos = `<div class="rp-avisos"><span>Pede ação hoje</span>${av.length ? av.join('') : '<span class="rp-ok">Nada pendente.</span>'}</div>`;
-
-  // 4. prazos das construtoras
+  // sempre: quem está atrasando, quanto cada uma costuma levar e à vista ou parcelada
   const PZ = prazos(t), m = t.motor;
   const comoPaga = nome => m.regra && m.textoRegra ? m.textoRegra(m.regra(nome)) : '';
   const atrasando = `<div class="rp-bloco rp-atrasando"><h3>Quem está atrasando</h3>`
@@ -407,35 +559,56 @@ function desenhar(){
     + `</div>`;
   const costume = `<div class="rp-bloco rp-costume"><h3>Quanto cada uma costuma levar</h3>`
     + (PZ.costume.length
-      ? `<div class="tscroll"><table class="rp-tab"><thead><tr><th>Construtora</th><th class="r">Metade em até</th><th class="r">Em até 7 dias</th><th class="r">Pagamentos</th><th>Como paga</th></tr></thead><tbody>`
+      ? `<div class="rp-tw"><table class="rp-tab"><thead><tr><th>Construtora</th><th class="r">Metade em até</th><th class="r">Em até 7 dias</th><th class="r">Pagamentos</th><th>Como paga</th></tr></thead><tbody>`
         + PZ.costume.map(g => `<tr data-cons="${esc(g.nome)}"><td>${esc(g.nome)}<span class="cel">metade em até ${pl(g.metade, 'dia', 'dias')} · ${g.ate7}% em até 7 dias · ${pl(g.n, 'pagamento', 'pagamentos')} · prazo: ${esc(comoPaga(g.nome).toLowerCase())}</span></td><td class="r">${pl(g.metade, 'dia', 'dias')}</td><td class="r">${g.ate7}%</td><td class="r">${g.n.toLocaleString('pt-BR')}</td><td>${esc(comoPaga(g.nome))}</td></tr>`).join('')
         + `</tbody></table></div>`
       : `<p class="rp-vazio">Nenhum recebimento com data desde ${dmy(PZ.inicio)}.</p>`)
     + `<p class="rp-nota">Dias entre o cliente pagar e a baixa, desde ${dmy(PZ.inicio)}, fora cronograma da construtora. "Metade em até" é a mediana.</p></div>`;
-  const prazosHtml = `<div class="rp-prazos">${atrasando}${costume}</div>`;
-
-  el.innerHTML = cab + caminho + meio + prazosHtml + avisos;
+  const sempre = `<div class="rp-prazos pg-dupla">${atrasando}${costume}</div>` + blocoVista(vista(t, hoje));
+  const foco = document.activeElement && el.contains(document.activeElement) ? (document.activeElement.dataset.per ? `[data-per="${document.activeElement.dataset.per}"]` : document.activeElement.dataset.card ? `[data-card="${document.activeElement.dataset.card}"]` : document.activeElement.dataset.mes ? `.pg-vista [data-mes="${document.activeElement.dataset.mes}"]` : '') : '';
+  el.innerHTML = faixaHtml + corpo + sempre;
+  if(foco){ const f = el.querySelector(foco); if(f) f.focus({preventScroll: true}); }
   document.body.classList.add('rp-ativo');
+  rolar(el);
+  vigiarCrm();
+}
+// gráficos mais largos que a tela (celular) abrem já em hoje ou no mês escolhido
+function rolar(el){
+  el.querySelectorAll('.pg-dias, .pg-barras').forEach(c => {
+    if(c.scrollWidth <= c.clientWidth + 2) return;
+    const alvo = c.querySelector('.hoje, [aria-pressed="true"]'); if(!alvo) return;
+    const a = alvo.getBoundingClientRect(), r = c.getBoundingClientRect();
+    c.scrollLeft += (a.left + a.width / 2) - (r.left + r.width / 2);
+  });
+}
+// mostra o texto de um dia do gráfico sem redesenhar o Painel
+function marcarDia(el, d){
+  if(ESTADO.dia === d) return;
+  ESTADO.dia = d;
+  const b = el.querySelector(`[data-dia="${d}"]`), p = el.querySelector('.pg-dtxt');
+  el.querySelectorAll('[data-dia]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  if(b && p) p.textContent = b.getAttribute('aria-label');
 }
 
 /* ---------- atalhos ---------- */
 function ir(k){
-  const nav = v => { const b = document.querySelector(`#nav [data-v="${v}"]`); if(b){ b.click(); return true; } return false; };
-  const rolar = id => { const x = $(id); if(x){ x.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'}); const h = x.querySelector('h2'); if(h){ h.tabIndex = -1; h.focus({preventScroll: true}); } } };
+  const t = telas();
+  const tela = v => { if(t && t.ir){ t.ir(v); return true; } const b = document.querySelector(`#nav [data-v="${v}"], #subnav [data-v="${v}"]`); if(b){ b.click(); return true; } return false; };
   const cr = window.RadarCronograma;
-  if(k === 'vendas') return nav('sales');
-  if(k === 'lucro') return rolar('raLucro');
-  if(k === 'margem') return rolar('raOperacao');
-  if(k === 'caixa') return nav('caixa');
-  if(k === 'cobrancas') return nav('cobrancas');
-  if(k === 'repasses') return nav('repasses');
-  if(k.startsWith('atr:')){ if(cr && cr.abrir) return cr.abrir('atrasado', {construtora: k.slice(4)}); return nav('installments'); }
+  if(k === 'cobrancas') return tela('cobrancas');
   if(k === 'crm'){ if(window.RadarApp && window.RadarApp.abrirCrm) window.RadarApp.abrirCrm(); return; }
+  if(k.startsWith('atr:')){ if(cr && cr.abrir) return cr.abrir('atrasado', {construtora: k.slice(4)}); return tela('installments'); }
+  if(k.startsWith('cons:')){ if(cr && cr.abrir) return cr.abrir('tudo', {construtora: k.slice(5)}); return tela('installments'); }
+  if(k.startsWith('venda:')){ const [, id, idx] = k.split(':'); tela('installments'); if(cr && cr.abrirVenda) cr.abrirVenda(id, Number(idx) || 0); return; }
   if(['atrasado', 'cliente', 'aguardando', 'areceber', 'semana'].includes(k)){
     if(cr && cr.abrir) return k === 'semana' ? cr.abrir('areceber', {periodo: 'semana'}) : cr.abrir(k);
-    return nav('installments');
+    return tela('installments');
   }
 }
 
-window.RadarPainel = { desenhar(){ try{ desenhar(); }catch(e){ console.error(e); document.body.classList.remove('rp-ativo'); } } };
+window.RadarPainel = {
+  desenhar(){ try{ desenhar(); }catch(e){ console.error(e); document.body.classList.remove('rp-ativo'); } },
+  // o modelo do Caixa que o Painel leu (a mesma leitura da aba Caixa)
+  caixa: () => CX.M
+};
 })();
