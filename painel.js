@@ -68,11 +68,13 @@ function meses(hoje){
 // os números de um mês: no mês corrente, parcela e entrada em aberto contam também as que venceram antes
 function doMes(L, M, hoje){
   const dentro = d => !!d && (M.atual ? d <= M.fim : d.startsWith(M.k));
-  const certo = [], parc = [], ent = [], entrou = [];
+  const certo = [], antes = [], parc = [], ent = [], entrou = [];
   for(const x of L){
     const {s, p} = x;
     if(p.pago){ if(p.dataPago && p.dataPago.startsWith(M.k)) entrou.push(x); continue; }
     if(p.clientePagou && p.dataRecebimento && p.dataRecebimento.startsWith(M.k)) certo.push(x);
+    // no mês corrente, o que atrasou de meses anteriores também falta receber
+    if(M.atual && p.clientePagou && p.dataRecebimento && p.dataRecebimento < `${M.k}-01`) antes.push(x);
     if(p.idx > 0 && !p.programado && !p.clientePagou && s.entradaPaga !== false && dentro(p.dataCliente)) parc.push(x);
     if(p.idx === 0 && s.entradaPaga === false && dentro(s.dataEntrada)) ent.push(x);
   }
@@ -80,10 +82,11 @@ function doMes(L, M, hoje){
   const dd = {}; for(let i = 1; i <= M.dias; i++) dd[String(i).padStart(2, '0')] = {e: 0, a: 0, p: 0};
   entrou.forEach(x => { dd[x.p.dataPago.slice(8, 10)].e += x.p.comissao; });
   certo.forEach(x => { dd[x.p.dataRecebimento.slice(8, 10)][x.p.dataRecebimento < hoje ? 'a' : 'p'] += x.p.comissao; });
-  const porCor = {}; certo.forEach(x => { if(x.p.corretor > 0.005) porCor[x.s.corretor || 'Sem corretor'] = (porCor[x.s.corretor || 'Sem corretor'] || 0) + x.p.corretor; });
-  return {certo: certo.sort((a, b) => a.p.dataRecebimento.localeCompare(b.p.dataRecebimento)), parc: parc.sort((a, b) => a.p.dataCliente.localeCompare(b.p.dataCliente)),
-    ent: ent.sort((a, b) => String(a.s.dataEntrada).localeCompare(String(b.s.dataEntrada))), entrou,
-    emp: soma(certo, x => x.p.empresa), cor: soma(certo, x => x.p.corretor), entrouEmp: soma(entrou, x => x.p.empresa),
+  const falta = [...antes, ...certo].sort((a, b) => a.p.dataRecebimento.localeCompare(b.p.dataRecebimento));
+  const porCor = {}; falta.forEach(x => { if(x.p.corretor > 0.005) porCor[x.s.corretor || 'Sem corretor'] = (porCor[x.s.corretor || 'Sem corretor'] || 0) + x.p.corretor; });
+  return {certo: falta, antes, antesEmp: soma(antes, x => x.p.empresa), parc: parc.sort((a, b) => a.p.dataCliente.localeCompare(b.p.dataCliente)),
+    ent: ent.sort((a, b) => String(a.s.dataEntrada).localeCompare(String(b.s.dataEntrada))), entrou: entrou.sort((a, b) => b.p.dataPago.localeCompare(a.p.dataPago)),
+    emp: soma(falta, x => x.p.empresa), cor: soma(falta, x => x.p.corretor), entrouEmp: soma(entrou, x => x.p.empresa),
     parcCli: soma(parc, x => x.p.valorCliente), parcCom: soma(parc, x => x.p.comissao),
     entCli: soma(ent, x => x.p.valorCliente), entCom: soma(ent, x => x.p.comissao), entEmp: soma(ent, x => x.p.empresa),
     dd, porCor: Object.entries(porCor).sort((a, b) => b[1] - a[1])};
@@ -224,8 +227,21 @@ const CSS_PAINEL = `
 .pg-card .r{color:var(--pg-tx2);font-weight:700}
 .pg-card .v{font-size:28px;font-weight:700;line-height:1.15}
 .pg-card .s{color:var(--pg-mut);font-size:13px}
-.pg-big{flex:1 1 380px}
-.pg-big .v{font-size:44px;line-height:1.1}
+.pg-big{flex:1.25 1 460px;gap:10px;justify-content:flex-start}
+.pg-big .pg-bigt{font-weight:700;color:var(--pg-tx2)}
+.pg-big .pg-bigt em{display:block;font-style:normal;font-weight:500;color:var(--pg-mut);font-size:12.5px;margin-top:2px}
+.pg-card.pg-big:hover{background:var(--pg-pn)}
+.pg-metades{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pg-metades.pg-uma{grid-template-columns:1fr}
+.pg-meia{box-sizing:border-box;min-width:0;text-align:left;display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:10px;border:1px solid var(--pg-ln);background:var(--pg-pn2)}
+.pg-meia:hover{background:var(--pg-hover)}
+.pg-meia[aria-pressed="true"]{border:2px solid var(--pg-sel);background:var(--pg-selbg);padding:11px 13px}
+.pg-meia .r{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--pg-tx2)}
+.pg-meia .r i{width:10px;height:10px;border-radius:3px;flex:none}
+.pg-meia-entrou .r i{background:var(--pg-verde)}
+.pg-meia-emp .r i{background:#16233B;border:1px solid #3A4E73}
+.pg-meia .v{font-size:30px;font-weight:700;line-height:1.1;white-space:nowrap}
+.pg-meia .s{color:var(--pg-mut);font-size:13px}
 .pg-bar{display:flex;gap:2px;height:10px;margin-top:8px}
 .pg-bar i{display:block;border-radius:4px;background:var(--pg-verde)}
 .pg-bar b{display:block;flex:1 1 auto;border-radius:4px;background:#16233B}
@@ -331,7 +347,9 @@ button.pg-q:hover{background:var(--pg-hover)}
 @media (max-width:820px){
   #raResumo.pg > *:not(.pg-faixa){margin:0 12px}
   #raResumo.pg{border-radius:14px}
-  .pg-big .v{font-size:34px}
+  .pg-meia .v{font-size:22px}
+  .pg-meia{padding:10px 11px}
+  .pg-meia[aria-pressed="true"]{padding:9px 10px}
   .pg-dupla{grid-template-columns:minmax(0,1fr)}
   #raResumo .rp-tab thead{display:none}
   #raResumo .rp-tab td:not(:first-child){display:none}
@@ -394,10 +412,15 @@ const quando = d => { const x = pd(d); return x ? `${SEM[x.getDay()]} ${dm(d)}` 
 function lista(t, M, D, hoje, A){
   const c = ESTADO.card;
   let tit = '', sub = '', bts = '', cab = '', linhas = [];
-  if(c === 'emp' || c === 'cor' || c === 'atr'){
+  if(c === 'entrou'){
+    tit = `O que já entrou em ${M.nome}`;
+    sub = 'Recebimentos com baixa no mês, do mais recente para o mais antigo. Da Fortal: já sem a parte dos corretores.';
+    cab = `<tr><th scope="col">Entrou em</th><th scope="col">Cliente</th><th scope="col">Venda</th><th scope="col">Corretor</th><th scope="col" class="r">Comissão</th><th scope="col" class="r">Da Fortal</th><th scope="col"><span class="sr">Abrir</span></th></tr>`;
+    linhas = D.entrou.map(x => `<tr data-linha><td class="dt">${quando(x.p.dataPago)}</td><td class="cl">${esc(x.s.cliente || 'Sem nome')}</td><td class="vd">${venda(x.s)}</td><td>${esc(x.s.corretor || '')}</td><td class="r" data-r="Comissão">${R$(x.p.comissao)}</td><td class="r" data-r="Da Fortal">${R$(x.p.empresa)}</td><td>${abrir(x)}</td></tr>`);
+  } else if(c === 'emp' || c === 'cor' || c === 'atr'){
     const base = c === 'atr' ? A : c === 'cor' ? D.certo.filter(x => x.p.corretor > 0.005).slice().sort((a, b) => String(a.s.corretor).localeCompare(String(b.s.corretor)) || a.p.dataRecebimento.localeCompare(b.p.dataRecebimento)) : D.certo;
-    tit = c === 'atr' ? 'Atrasado hoje pelas construtoras' : c === 'cor' ? `Quanto cada corretor recebe em ${M.nome}` : `Quem a construtora ainda vai pagar em ${M.nome}`;
-    sub = c === 'atr' ? 'O cliente já pagou, o prazo da construtora passou e a comissão não entrou.' : c === 'cor' ? (D.porCor.length ? D.porCor.map(([n, v]) => `${esc(n)} ${R$(v)}`).join(', ') + '.' : '') : 'O cliente já pagou. Prazo: o "Como paga" de cada construtora, ou a data do cronograma da venda.';
+    tit = c === 'atr' ? 'Atrasado hoje pelas construtoras' : c === 'cor' ? `Quanto cada corretor recebe em ${M.nome}` : M.atual ? `O que falta receber em ${M.nome}` : `Certo para ${M.nome}`;
+    sub = c === 'atr' ? 'O cliente já pagou, o prazo da construtora passou e a comissão não entrou.' : c === 'cor' ? (D.porCor.length ? D.porCor.map(([n, v]) => `${esc(n)} ${R$(v)}`).join(', ') + '.' : '') : `O cliente já pagou e a construtora ainda não. Prazo: o "Como paga" de cada construtora, ou a data do cronograma da venda.${D.antes.length ? ' Os primeiros são atrasados de meses anteriores.' : ''}`;
     if(c === 'atr') bts = `<div class="pg-bts"><button type="button" class="pg-bt" data-ir="cobrancas">Cobrar as construtoras</button><button type="button" class="pg-bt" data-ir="atrasado">Ver em Recebimentos</button></div>`;
     cab = `<tr><th scope="col">Prazo</th><th scope="col">Cliente</th><th scope="col">Venda</th><th scope="col">Corretor</th><th scope="col" class="r">Comissão</th><th scope="col" class="r">${c === 'cor' ? 'Do corretor' : 'Da Fortal'}</th><th scope="col"><span class="sr">Abrir</span></th></tr>`;
     linhas = base.map(x => `<tr data-linha><td class="dt">${quando(x.p.dataRecebimento)}${tagPrazo(t, x, hoje)}</td><td class="cl">${esc(x.s.cliente || 'Sem nome')}</td><td class="vd">${venda(x.s)}</td><td>${esc(x.s.corretor || '')}</td><td class="r" data-r="Comissão">${R$(x.p.comissao)}</td><td class="r" data-r="${c === 'cor' ? 'Do corretor' : 'Da Fortal'}">${R$(c === 'cor' ? x.p.corretor : x.p.empresa)}</td><td>${abrir(x)}</td></tr>`);
@@ -526,13 +549,20 @@ function desenhar(){
   let corpo = '';
   if(!anoSel){
     const M = MS.find(x => x.k === ESTADO.k), D = doMes(L, M, hoje);
+    if(!M.atual && ESTADO.card === 'entrou') ESTADO.card = 'emp';
     const pctE = (D.entrouEmp + D.emp) ? D.entrouEmp / (D.entrouEmp + D.emp) * 100 : 0;
     const sub = M.atual ? `Hoje, ${dm(hoje)}. O que entra, o que já entrou e o que está atrasado no mês.` : 'O que já está certo para o mês e o que ainda depende do cliente pagar.';
     const topo = `<div class="pg-topo"><div><h2>${esc(M.titulo)}</h2><p>${sub}</p></div>${per}</div>`;
-    const big = `<button type="button" class="pg-card pg-big" data-card="emp" aria-pressed="${ESTADO.card === 'emp'}"><span class="r">Fortal recebe em ${M.nome}</span><span class="v">${R$(D.emp)}</span>`
-      + `<span class="s">O cliente já pagou. Falta a construtora pagar a Fortal. Já sem a parte dos corretores.</span>`
-      + `<span class="pg-bar" aria-hidden="true">${pctE ? `<i style="flex:0 0 ${pctE.toFixed(1)}%"></i>` : ''}<b></b></span>`
-      + `<span class="pr">${D.entrouEmp ? `Já entraram ${R$(D.entrouEmp)} da Fortal neste mês.` : 'Nada entrou ainda neste mês.'}${D.entEmp ? ` Mais ${R$(D.entEmp)} se as entradas que faltam forem pagas.` : ''}</span></button>`;
+    const meia = (card, rot, v, sub) => `<button type="button" class="pg-meia pg-meia-${card}" data-card="${card}" aria-pressed="${ESTADO.card === card}"><span class="r"><i aria-hidden="true"></i>${rot}</span><span class="v">${v}</span><span class="s">${sub}</span></button>`;
+    const subFalta = `${D.certo.length ? `${pl(D.certo.length, 'pagamento', 'pagamentos')}. O cliente já pagou, falta a construtora.` : 'Nada certo por receber.'}${D.antesEmp > 0.5 ? ` ${R$(D.antesEmp)} atrasados de meses anteriores.` : ''}`;
+    const big = `<div class="pg-card pg-big" role="group" aria-label="${esc(`A Fortal em ${M.nome}`)}"><span class="pg-bigt">A Fortal em ${M.nome} <em>valores da Fortal, já sem a parte dos corretores</em></span>`
+      + (M.atual
+        ? `<div class="pg-metades">${meia('entrou', 'Já recebeu', R$(D.entrouEmp), D.entrou.length ? `${pl(D.entrou.length, 'recebimento', 'recebimentos')} com baixa no mês.` : 'Nada entrou ainda neste mês.')}${meia('emp', 'Falta receber', R$(D.emp), subFalta)}</div>`
+          + `<span class="pg-bar" aria-hidden="true">${pctE ? `<i style="flex:0 0 ${pctE.toFixed(1)}%"></i>` : ''}<b></b></span>`
+          + `<span class="pr">${D.entrouEmp > 0.5 ? `Já entrou ${Math.round(pctE)}% do que está certo para o mês.` : ''}${D.entEmp ? `${D.entrouEmp > 0.5 ? ' ' : ''}Mais ${R$(D.entEmp)} se os clientes pagarem as entradas que vencem até ${dm(M.fim)}.` : ''}</span>`
+        : `<div class="pg-metades pg-uma">${meia('emp', `Certo para ${M.nome}`, R$(D.emp), D.certo.length ? `${pl(D.certo.length, 'pagamento', 'pagamentos')}. O cliente já pagou, falta a construtora.` : 'Nada certo ainda para o mês.')}</div>`
+          + (D.entEmp ? `<span class="pr">Mais ${R$(D.entEmp)} se os clientes pagarem as entradas que vencem em ${M.nome}.</span>` : ''))
+      + `</div>`;
     const cotas = `<div class="pg-cotas">`
       + cartao('cor', '', 'Vai para os corretores', R$(D.cor), D.porCor.length ? `${pl(D.porCor.length, 'corretor recebe', 'corretores recebem')}.` : 'Nenhum corretor recebe ainda.')
       + cartao('parc', '', 'Parcelas em aberto', R$(D.parcCli), D.parc.length ? `${pl(D.parc.length, 'parcela', 'parcelas')} dos clientes. ${D.parc.length === 1 ? 'Gera' : 'Geram'} ${R$(D.parcCom)} de comissão.` : 'Nenhuma parcela em aberto.')
