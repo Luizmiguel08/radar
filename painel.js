@@ -86,7 +86,7 @@ function doMes(L, M, hoje){
   const porCor = {}; falta.forEach(x => { if(x.p.corretor > 0.005 && !x.p.repassado) porCor[x.s.corretor || 'Sem corretor'] = (porCor[x.s.corretor || 'Sem corretor'] || 0) + x.p.corretor; });
   return {certo: falta, antes, antesEmp: soma(antes, x => x.p.empresa), parc: parc.sort((a, b) => a.p.dataCliente.localeCompare(b.p.dataCliente)),
     ent: ent.sort((a, b) => String(a.s.dataEntrada).localeCompare(String(b.s.dataEntrada))), entrou: entrou.sort((a, b) => b.p.dataPago.localeCompare(a.p.dataPago)),
-    emp: soma(falta, x => x.p.empresa), cor: soma(falta, x => x.p.repassado ? 0 : x.p.corretor), // adiantado ao corretor não vai de novo para ele entrouEmp: soma(entrou, x => x.p.empresa),
+    emp: soma(falta, x => x.p.empresa), cor: soma(falta, x => x.p.repassado ? 0 : x.p.corretor) /* o que já foi adiantado ao corretor não vai de novo para ele */, entrouEmp: soma(entrou, x => x.p.empresa),
     parcCli: soma(parc, x => x.p.valorCliente), parcCom: soma(parc, x => x.p.comissao),
     entCli: soma(ent, x => x.p.valorCliente), entCom: soma(ent, x => x.p.comissao), entEmp: soma(ent, x => x.p.empresa),
     dd, porCor: Object.entries(porCor).sort((a, b) => b[1] - a[1])};

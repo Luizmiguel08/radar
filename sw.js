@@ -1,6 +1,6 @@
 // Radar de Comissões · service worker (app sem internet + avisos no celular)
-const V = 'radar-202612221331';
-const SHELL = ["./", "./index.html", "./radar-app.js?v=1c076b1420", "./caixa.js?v=cefb315b47", "./lucro.js?v=c0a1e2848a", "./painel.js?v=73bd6c74c8", "./cronograma.js?v=2b678851be", "./manifest.webmanifest", "./logo.png", "./icon-192.png", "./icon-512.png", "./badge-96.png", "./favicon-64.png", "./apple-touch-icon.png", "./vendor/chart.umd.js", "./vendor/jspdf.umd.min.js", "./vendor/jspdf.plugin.autotable.min.js", "./vendor/xlsx.full.min.js"];
+const V = 'radar-202612222015';
+const SHELL = ["./", "./index.html", "./radar-app.js?v=1d0e97a259", "./caixa.js?v=cefb315b47", "./lucro.js?v=c0a1e2848a", "./painel.js?v=7a4bfd536a", "./cronograma.js?v=2b678851be", "./manifest.webmanifest", "./logo.png", "./icon-192.png", "./icon-512.png", "./badge-96.png", "./favicon-64.png", "./apple-touch-icon.png", "./vendor/chart.umd.js", "./vendor/jspdf.umd.min.js", "./vendor/jspdf.plugin.autotable.min.js", "./vendor/xlsx.full.min.js"];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
