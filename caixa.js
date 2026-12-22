@@ -357,7 +357,8 @@ function projecao(M, inst, hoje, n = 6){
   const total = Math.max(0, Math.round(linhas.reduce((a, l) => a + l.tipico * 100, 0)) / 100);
   const gastoNoMes = Math.round(Object.values(gasto[mesHoje] || {}).reduce((a, x) => a + x, 0)) / 100;
   const r2 = v => Math.round(v * 100) / 100;
-  const emp = p => Number(p.empresa) || 0;
+  // adiantamento: a parte do corretor já saiu do caixa, então o que a construtora pagar entra inteiro
+  const emp = p => (Number(p.empresa) || 0) + (p.adiantado ? (Number(p.corretor) || 0) : 0);
   const lista = Array.isArray(inst) ? inst : [];
   const recebidoDepois = r2(lista.filter(p => p.pago && p.dataPago && p.dataPago > M.ultimoDia).reduce((a, p) => a + emp(p), 0));
   const entra = {};

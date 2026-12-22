@@ -694,11 +694,11 @@ body.broker .broker-bar{display:flex}
 <div id="modalRoot"></div>
 <div class="toast" id="toast"></div>
 
-<script src="radar-app.js?v=9f8c95d8c0"></script>
-<script src="caixa.js?v=e841ca984f"></script>
+<script src="radar-app.js?v=1c076b1420"></script>
+<script src="caixa.js?v=cefb315b47"></script>
 <script src="lucro.js?v=c0a1e2848a"></script>
-<script src="painel.js?v=60006a06ca"></script>
-<script src="cronograma.js?v=ab77a7d455"></script>
+<script src="painel.js?v=73bd6c74c8"></script>
+<script src="cronograma.js?v=2b678851be"></script>
 <script>
 (function(){
 'use strict';
@@ -808,8 +808,10 @@ function schedule(s){
   if(distrato){ // contrato cancelado: só o que já foi recebido permanece (comissão não é devolvida)
     const kept = list.filter(p=>rec[p.idx]&&rec[p.idx].pago);
     const reps = s.repasses || null; const legacyRep = !reps && String(s.repasseCorretor||'').toLowerCase()==='pago';
-    kept.forEach(p=>{ p.pago=true; p.dataPago=rec[p.idx].dataPago||null; p.status='pago'; p.dataCaixa=p.dataPago||p.dataRecebimento||p.dataCliente||''; const rp=reps?reps[p.idx]:null; p.repassado = p.corretor>0 ? (rp?!!rp.pago:legacyRep) : true; p.dataRepasse=rp&&rp.data||null; });
-    return {total, list:kept, restante:0, semParcela:false, ceo, pctCorretor:pc, distrato:true, recebido:kept.reduce((a,p)=>a+p.comissao,0), pendente:0, atrasados:0, quitada:false};
+    kept.forEach(p=>{ p.pago=true; p.dataPago=rec[p.idx].dataPago||null; p.status='pago'; p.dataCaixa=p.dataPago||p.dataRecebimento||p.dataCliente||''; const rp=reps?reps[p.idx]:null; p.repassado = p.corretor>0 ? (rp?!!rp.pago:legacyRep) : true; p.dataRepasse=rp&&rp.data||null; p.adiantado=!!(rp&&rp.pago&&rp.adiantamento); });
+    // adiantado ao corretor em parcela que a construtora não vai mais pagar: fica sem cobertura
+    const adDesc = list.filter(p=>!(rec[p.idx]&&rec[p.idx].pago) && reps && reps[p.idx] && reps[p.idx].pago && reps[p.idx].adiantamento).reduce((a,p)=>a+(Number(p.corretor)||0),0);
+    return {total, list:kept, restante:0, semParcela:false, ceo, pctCorretor:pc, distrato:true, recebido:kept.reduce((a,p)=>a+p.comissao,0), pendente:0, atrasados:0, quitada:false, adiantadoDescoberto:Math.round(adDesc*100)/100};
   }
   const [wMon,wSun] = weekBounds();
   // Parcelas pendentes: prevista 30 dias depois do último recebimento real ou da data anterior do cliente; o prazo da construtora vem depois
@@ -844,6 +846,7 @@ function schedule(s){
     const rp = reps ? reps[p.idx] : null;
     p.repassado = p.corretor>0 ? (rp ? !!rp.pago : (legacyRep && p.pago)) : true;
     p.dataRepasse = rp && rp.data || null;
+    p.adiantado = !!(rp && rp.pago && rp.adiantamento); // adiantamento: a parte do corretor foi paga antes de a Fortal receber
     if(p.pago) p.status='pago';
     else if(s.entradaPaga===false) p.status='aguardando';
     else if(!p.dataRecebimento) p.status='semdata';
@@ -852,7 +855,7 @@ function schedule(s){
     else if(p.dataRecebimento>=wMon && p.dataRecebimento<=wSun) p.status='semana';
     else p.status='pendente';
   });
-  return {total, list, restante: Math.max(rest,0), semParcela: (prog.length>0 || parcela<=0) && rest>0.005, ceo, pctCorretor:pc, distrato:false, semData:!hasDate,
+  return {total, list, restante: Math.max(rest,0), semParcela: (prog.length>0 || parcela<=0) && rest>0.005, ceo, pctCorretor:pc, distrato:false, semData:!hasDate, adiantadoAberto: Math.round(list.filter(p=>p.adiantado&&!p.pago).reduce((a,p)=>a+(Number(p.corretor)||0),0)*100)/100,
     recebido: list.filter(p=>p.pago).reduce((a,p)=>a+p.comissao,0),
     pendente: list.filter(p=>!p.pago).reduce((a,p)=>a+p.comissao,0),
     atrasados: list.filter(p=>p.status==='atrasado').length,
@@ -946,7 +949,7 @@ async function togglePaid(saleId, idx, paid, dataPago, valor, repassar){ if(read
   if(paid){ rec[idx]={pago:true,dataPago:dataPago||today}; if(diff) rec[idx].valor=Number(valor); } else delete rec[idx];
   const cp = {...(s.clientePagou||{})}; if(paid && idx>0 && !(cp[idx]&&cp[idx].pago)) cp[idx]={pago:true, data:(p&&p.dataCliente)||dataPago||today, auto:true};
   const sc0 = schedule(s); const reps = s.repasses ? {...s.repasses} : (String(s.repasseCorretor||'').toLowerCase()==='pago' ? Object.fromEntries(sc0.list.filter(x=>x.pago).map(x=>[x.idx,{pago:true,data:null}])) : {});
-  const fazRep = paid && repassar && p && p.corretor>0; if(fazRep) reps[idx]={pago:true,data:dataPago||today}; if(!paid) delete reps[idx];
+  const fazRep = paid && repassar && p && p.corretor>0 && !(reps[idx]&&reps[idx].pago); if(fazRep) reps[idx]={pago:true,data:dataPago||today}; if(!paid && !(reps[idx]&&reps[idx].adiantamento)) delete reps[idx]; // o adiantamento continua valendo se a baixa for desfeita
   const hist = logHist(s, paid?`baixou ${p?p.tipo.toLowerCase():'lançamento '+idx} (${fmt2(diff?valor:(p?p.comissao:0))}${diff?' · previsto '+fmt2(p.comissao):''}) recebido em ${fmtD(dataPago||today)}${fazRep?` · repassou ${fmt(p.corretor)} ao corretor na mesma data`:''}`:`desfez a baixa de ${p?p.tipo.toLowerCase():'lançamento '+idx}`);
   const next={...s,recebimentos:rec,clientePagou:cp,repasses:reps,historico:hist};
   if(db){ try{ await db.collection('vendas').doc(saleId).update({recebimentos:rec,clientePagou:cp,repasses:reps,historico:hist}); toast(paid?(fazRep?'Recebimento e repasse registrados':'Recebimento registrado'):'Marcado como pendente'); }catch(e){ toast('Não foi possível atualizar'); } }
@@ -1223,8 +1226,8 @@ function renderCharts(){
   {
     const now=new Date(); const keys=[]; for(let i=0;i<6;i++){ const t=new Date(now.getFullYear(), now.getMonth()+i, 1); keys.push(`${t.getFullYear()}-${pad(t.getMonth()+1)}`); }
     const prev = inst.filter(p=>!p.pago && (p.status==='pendente'||p.status==='semana') && p.dataRecebimento);
-    const emp = keys.map(k=>prev.filter(p=>monthKey(p.dataRecebimento)===k).reduce((a,p)=>a+p.empresa,0));
-    const cor = keys.map(k=>prev.filter(p=>monthKey(p.dataRecebimento)===k).reduce((a,p)=>a+p.corretor,0));
+    const emp = keys.map(k=>prev.filter(p=>monthKey(p.dataRecebimento)===k).reduce((a,p)=>a+p.empresa+(p.adiantado?p.corretor:0),0)); // adiantado: a parte do corretor já foi paga, o que entra fica na empresa
+    const cor = keys.map(k=>prev.filter(p=>monthKey(p.dataRecebimento)===k).reduce((a,p)=>a+(p.adiantado?0:p.corretor),0));
     const atr = inst.filter(p=>p.status==='atrasado'), cli = inst.filter(p=>p.status==='cliente'), ag = inst.filter(p=>p.status==='aguardando'), sd = inst.filter(p=>p.status==='semdata');
     const depois = prev.filter(p=>!keys.includes(monthKey(p.dataRecebimento))).reduce((a,p)=>a+p.comissao,0);
     const tot6 = emp.reduce((a,b)=>a+b,0)+cor.reduce((a,b)=>a+b,0);
@@ -1361,7 +1364,7 @@ function renderFechamento(){
     <div style="align-self:center"><button class="btn sm" data-go="cobrancas">Abrir cobranças</button></div></div>`;
   const sec=document.getElementById('sec-fechamento');
   sec.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>{ view=b.dataset.go; render(); window.scrollTo({top:0}); }));
-  sec.querySelectorAll('[data-pay]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.pay.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataRecebimento&&p.dataRecebimento<=today)?p.dataRecebimento:today; askDate('Registrar recebimento', sug, (dt,val,ck)=>togglePaid(id,Number(i),true,dt,val,ck), {valor:p?p.comissao:0, check:(p&&p.corretor>0)?{label:`Repasse de ${fmt2(p.corretor)} ao corretor ${esc(s.corretor)} feito na mesma data`,checked:true}:null}); }));
+  sec.querySelectorAll('[data-pay]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.pay.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataRecebimento&&p.dataRecebimento<=today)?p.dataRecebimento:today; askDate('Registrar recebimento', sug, (dt,val,ck)=>togglePaid(id,Number(i),true,dt,val,ck), {valor:p?p.comissao:0, check:(p&&p.corretor>0&&!p.repassado)?{label:`Repasse de ${fmt2(p.corretor)} ao corretor ${esc(s.corretor)} feito na mesma data`,checked:true}:null}); }));
   sec.querySelectorAll('[data-unpay]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.unpay.split(':'); togglePaid(id,Number(i),false); }));
   sec.querySelectorAll('[data-rep-do]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.repDo.split(':'); askDate('Registrar repasse ao corretor', today, dt=>toggleRepasse(id,Number(i),true,dt)); }));
   sec.querySelectorAll('[data-repall]').forEach(b=>b.addEventListener('click',()=>{ const c=b.dataset.repall; const arr=d.repDev.filter(p=>p.venda.corretor===c); askDate(`Repassar tudo para ${c}`, today, dt=>repassarLote(arr,dt), {label:'Data do repasse',hint:`${arr.length} lançamento${arr.length===1?'':'s'} · ${fmt2(sum(arr,'corretor'))}. Todos ficam marcados como repassados nessa data.`}); }));
@@ -1440,7 +1443,7 @@ function renderCobrancas(){
   sec.querySelectorAll('[data-cobrado]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.cobrado.split(':'); marcarCobrado(id,Number(i)); }));
   sec.querySelectorAll('[data-cpay]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.cpay.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataCliente&&p.dataCliente<=today)?p.dataCliente:today; askDate('Cliente pagou a parcela', sug, d=>setClientePagou(id,Number(i),true,d), {label:'Data em que o cliente pagou',hint:`${p?p.tipo:''} de ${fmt(p?p.valorCliente:0)} · ${esc(s.construtora)}. A comissão de ${fmt2(p?p.comissao:0)} passa a ser prevista para a data de repasse da construtora a partir desse dia.`}); }));
   sec.querySelectorAll('[data-adiar]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.adiar.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); askDate('Cliente não pagou · nova previsão', p&&p.dataCliente?addMonths(p.dataCliente,1):today, (d,val)=>setPrevista(id,Number(i),d,val), {future:true,label:'Nova data prevista para o cliente pagar',hint:'A parcela volta para o cronograma na nova data. Fica registrado no histórico.',valor:p?p.comissao:0,valorLabel:'Valor previsto da comissão (R$)',valorHint:'Mantenha, salvo se a construtora reprogramou o valor.'}); }));
-  sec.querySelectorAll('[data-pay]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.pay.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataRecebimento&&p.dataRecebimento<=today)?p.dataRecebimento:today; askDate('Registrar recebimento', sug, (d,val,ck)=>togglePaid(id,Number(i),true,d,val,ck), {valor:p?p.comissao:0, check:(p&&p.corretor>0)?{label:`Repasse de ${fmt2(p.corretor)} ao corretor ${esc(s.corretor)} feito na mesma data`,checked:true}:null}); }));
+  sec.querySelectorAll('[data-pay]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.pay.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataRecebimento&&p.dataRecebimento<=today)?p.dataRecebimento:today; askDate('Registrar recebimento', sug, (d,val,ck)=>togglePaid(id,Number(i),true,d,val,ck), {valor:p?p.comissao:0, check:(p&&p.corretor>0&&!p.repassado)?{label:`Repasse de ${fmt2(p.corretor)} ao corretor ${esc(s.corretor)} feito na mesma data`,checked:true}:null}); }));
 }
 let resumoHash='';
 async function publicarResumo(){
@@ -1608,7 +1611,7 @@ function renderInstallments(){
   t.querySelectorAll('[data-cpay]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.cpay.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataCliente&&p.dataCliente<=today)?p.dataCliente:today; askDate('Cliente pagou a parcela', sug, d=>setClientePagou(id,Number(i),true,d), {label:'Data em que o cliente pagou',hint:`${p?p.tipo:''} de ${fmt(p?p.valorCliente:0)} · ${esc(s.construtora)}. A comissão de ${fmt2(p?p.comissao:0)} passa a ser prevista para a data de repasse da construtora a partir desse dia. Quando a construtora pagar, clique em "Recebido".`}); }));
   t.querySelectorAll('[data-adiar]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.adiar.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); askDate('Cliente não pagou · nova previsão', p&&p.dataCliente?addMonths(p.dataCliente,1):today, (d,val)=>setPrevista(id,Number(i),d,val), {future:true,label:'Nova data prevista para o cliente pagar',hint:'A parcela sai de "Cliente não pagou" e volta para o cronograma na nova data. Fica registrado no histórico.',valor:p?p.comissao:0,valorLabel:'Valor previsto da comissão (R$)',valorHint:'Mantenha, salvo se a construtora reprogramou o valor.'}); }));
   t.querySelectorAll('[data-setdate]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.setdate.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); askDate('Ajustar previsão', p&&p.dataCliente||today, (d,val)=>setPrevista(id,Number(i),d,val), {future:true,label:'Data em que o cliente paga a parcela',hint:`O repasse da ${esc(s.construtora)} será calculado a partir dessa data (regra da construtora). As parcelas seguintes seguem +30 dias.`,valor:p?p.comissao:0,valorLabel:'Valor previsto da comissão (R$)',valorHint:'Altere só se a construtora programou um valor diferente (ex.: cronograma do portal VitaVendas / One Bela).'}); }));
-  t.querySelectorAll('[data-pay]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.pay.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataRecebimento&&p.dataRecebimento<=today)?p.dataRecebimento:today; askDate('Registrar recebimento', sug, (d,val,ck)=>togglePaid(id,Number(i),true,d,val,ck), {valor:p?p.comissao:0, check:(p&&p.corretor>0)?{label:`Repasse de ${fmt2(p.corretor)} ao corretor ${esc(s.corretor)} feito na mesma data`,checked:true}:null}); }));
+  t.querySelectorAll('[data-pay]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.pay.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataRecebimento&&p.dataRecebimento<=today)?p.dataRecebimento:today; askDate('Registrar recebimento', sug, (d,val,ck)=>togglePaid(id,Number(i),true,d,val,ck), {valor:p?p.comissao:0, check:(p&&p.corretor>0&&!p.repassado)?{label:`Repasse de ${fmt2(p.corretor)} ao corretor ${esc(s.corretor)} feito na mesma data`,checked:true}:null}); }));
   t.querySelectorAll('[data-unpay]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.unpay.split(':'); togglePaid(id,Number(i),false); }));
   t.querySelectorAll('[data-entrada]').forEach(b=>b.addEventListener('click',()=>{ const id=b.dataset.entrada; const s=sales.find(x=>x.id===id); if(!s) return; const c0=schedule(s).list[0]; askDate('Cliente pagou a entrada', today, d=>confirmEntrada(id,d), {label:'Data em que o cliente pagou a entrada', hint:`Entrada de ${fmt(s.entrada||0)} · ${esc(s.construtora)}. A comissão de ${fmt2(c0?c0.comissao:0)} passa a ser prevista para ${fmtD(repasseDate(today,s.construtora))} (ajusta conforme a data informada). Depois, quando a construtora pagar, clique em "Recebido".`}); }));
 }
@@ -2028,19 +2031,20 @@ function extratoData(nome){
   reps.sort((a,b)=>(b.dataCaixa||'').localeCompare(a.dataCaixa||''));
   const tot=rows.reduce((a,r)=>a+r.tot,0), rec=rows.reduce((a,r)=>a+r.rec,0), arec=rows.reduce((a,r)=>a+r.arec,0);
   const liberada=pend.filter(p=>p.liberada).reduce((a,p)=>a+p.parte,0);
-  return {nome,ceo,rows,pend,reps,tot,rec,arec,liberada};
+  const adiantado=ceo?0:reps.filter(p=>p.adiantado).reduce((a,p)=>a+p.parte,0);
+  return {nome,ceo,rows,pend,reps,tot,rec,arec,liberada,adiantado};
 }
 function extratoHtml(d){
   const logo=document.querySelector('.brand .logo'); const src=logo?logo.getAttribute('src'):'';
   return `<div class="ext">
     <div class="head"><img src="${src}" alt="Fortal"><div><h3>Extrato de comissões · ${esc(d.nome)}</h3><div class="sub">Fortal Inteligência Imobiliária · emitido em ${fmtD(today)}${d.ceo?' · CEO (valores integrais da empresa)':' · somente a sua parte'}</div></div></div>
-    <div class="sum"><div><span class="sub">Sua comissão total</span><b class="tn">${fmt2(d.tot)}</b></div><div><span class="sub">${d.ceo?'Já recebida':'Já paga a você'}</span><b class="tn">${fmt2(d.rec)}</b></div><div><span class="sub">A receber</span><b class="tn">${fmt2(d.arec)}</b></div>${d.ceo?'':`<div><span class="sub">Liberada, em repasse</span><b class="tn">${fmt2(d.liberada)}</b><span class="sub">já caiu na Fortal, aguardando repasse</span></div>`}</div>
+    <div class="sum"><div><span class="sub">Sua comissão total</span><b class="tn">${fmt2(d.tot)}</b></div><div><span class="sub">${d.ceo?'Já recebida':'Já paga a você'}</span><b class="tn">${fmt2(d.rec)}</b>${!d.ceo&&d.adiantado>0.005?`<span class="sub">inclui ${fmt2(d.adiantado)} de adiantamento</span>`:''}</div><div><span class="sub">A receber</span><b class="tn">${fmt2(d.arec)}</b></div>${d.ceo?'':`<div><span class="sub">Liberada, em repasse</span><b class="tn">${fmt2(d.liberada)}</b><span class="sub">já caiu na Fortal, aguardando repasse</span></div>`}</div>
     <h4>Vendas (${d.rows.length})</h4>
     <div class="tscroll"><table><thead><tr><th>Data</th><th>Cliente</th><th>Empreendimento</th><th class="r">Imóvel</th><th class="r">Sua comissão</th><th class="r">${d.ceo?'Recebido':'Já pago'}</th><th class="r">A receber</th><th>Parcelas</th><th>Status</th></tr></thead><tbody>${d.rows.map(r=>`<tr><td class="tn nw">${fmtD(r.s.dataVenda||r.s.dataEntrada)}</td><td>${esc(r.s.cliente)}</td><td>${esc(r.s.construtora)}${r.s.unidade?' · un. '+esc(r.s.unidade):''}</td><td class="r tn">${fmt(r.s.valorImovel)}</td><td class="r tn">${fmt2(r.tot)}</td><td class="r tn">${fmt2(r.rec)}</td><td class="r tn">${fmt2(r.arec)}</td><td class="nw"><b>${r.parcTxt}</b>${r.nParc>1&&!r.sc.semParcela&&!r.sc.distrato?`<div class="bar" style="min-width:60px;margin-top:3px"><i style="width:${r.nParcDone/r.nParc*100}%"></i></div>`:''}</td><td>${r.status}</td></tr>`).join('')}</tbody></table></div>
     <h4>A receber (${d.pend.length})</h4>
     ${d.pend.length?`<div class="tscroll"><table><thead><tr><th>Previsão</th><th>Cliente</th><th>Lançamento</th><th class="r">Valor</th><th>Situação</th></tr></thead><tbody>${d.pend.map(p=>`<tr><td class="tn nw">${p.liberada?'liberada':(p.dataRecebimento?fmtD(p.dataRecebimento):'a definir')}${p.estimada&&!p.liberada?' <span class="sub">(prev.)</span>':''}</td><td>${esc(p.venda.cliente)}</td><td class="nw">${p.tipoN}</td><td class="r tn"><b>${fmt2(p.parte)}</b></td><td>${p.liberada?'Em repasse':({atrasado:'Em atraso',semana:'Esta semana',pendente:'Prevista',semdata:'Sem data',cliente:'Cliente não pagou a parcela',aguardando:'Aguardando entrada do cliente'}[p.status]||'')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="sub">Nada pendente.</div>'}
     <h4>${d.ceo?'Recebidas':'Já pagas a você'} (${d.reps.length})</h4>
-    ${d.reps.length?`<div class="tscroll"><table><thead><tr><th>Data</th><th>Cliente</th><th>Lançamento</th><th class="r">Valor</th></tr></thead><tbody>${d.reps.map(p=>`<tr><td class="tn nw">${fmtD(d.ceo?p.dataCaixa:(p.dataRepasse||p.dataCaixa))}</td><td>${esc(p.venda.cliente)}</td><td class="nw">${p.tipoN}</td><td class="r tn">${fmt2(p.parte)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="sub">Nada pago ainda.</div>'}
+    ${d.reps.length?`<div class="tscroll"><table><thead><tr><th>Data</th><th>Cliente</th><th>Lançamento</th><th class="r">Valor</th></tr></thead><tbody>${d.reps.map(p=>`<tr><td class="tn nw">${fmtD(d.ceo?p.dataCaixa:(p.dataRepasse||p.dataCaixa))}</td><td>${esc(p.venda.cliente)}</td><td class="nw">${p.tipoN}${!d.ceo&&p.adiantado?' <span class="sub">· adiantamento</span>':''}</td><td class="r tn">${fmt2(p.parte)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="sub">Nada pago ainda.</div>'}
     <p class="sub" style="margin-top:14px">Valores calculados pelo Radar de Comissões da Fortal. Datas de parcelas são previsões (30 dias após o último recebimento, ajustadas à regra da construtora) e podem mudar conforme o pagamento do cliente.</p>
   </div>`;
 }
@@ -2053,7 +2057,7 @@ async function extratoPdf(d){
   doc.setFont('helvetica','bold'); doc.setFontSize(15); doc.setTextColor(...navy); doc.text(`Extrato de comissões · ${d.nome}`,40,18);
   doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(...mut); doc.text(`Fortal Inteligência Imobiliária · emitido em ${fmtD(today)}${d.ceo?' · CEO (valores integrais)':' · somente a sua parte'}`,40,24);
   doc.setDrawColor(...navy); doc.setLineWidth(.6); doc.line(14,36,R,36);
-  const cards=[['Sua comissão total',fmt2(d.tot)],[d.ceo?'Já recebida':'Já paga a você',fmt2(d.rec)],['A receber',fmt2(d.arec)]]; if(!d.ceo) cards.push(['Liberada, em repasse',fmt2(d.liberada)]);
+  const cards=[['Sua comissão total',fmt2(d.tot)],[d.ceo?'Já recebida':(d.adiantado>0.005?'Já paga a você (com adiantamento)':'Já paga a você'),fmt2(d.rec)],['A receber',fmt2(d.arec)]]; if(!d.ceo) cards.push(['Liberada, em repasse',fmt2(d.liberada)]);
   const cw=((R-14)-(cards.length-1)*4)/cards.length; cards.forEach((c,i)=>{ const x=14+i*(cw+4); doc.setDrawColor(225,232,244); doc.roundedRect(x,41,cw,16,2,2); doc.setFontSize(7.5); doc.setTextColor(...mut); doc.text(c[0],x+3,47); doc.setFontSize(10.5); doc.setFont('helvetica','bold'); doc.setTextColor(...ink); doc.text(c[1],x+3,53.5); doc.setFont('helvetica','normal'); });
   const common={styles:{font:'helvetica',fontSize:8,cellPadding:1.8,textColor:ink,overflow:'linebreak',valign:'middle'},headStyles:{fillColor:navy,textColor:255,fontStyle:'bold'},alternateRowStyles:{fillColor:[246,248,253]},margin:{left:14,right:14},theme:'grid',tableLineColor:[225,232,244],tableLineWidth:.2};
   let y=63;
@@ -2065,7 +2069,7 @@ async function extratoPdf(d){
   if(d.pend.length) doc.autoTable({...common,startY:y,head:[['Previsão','Cliente','Lançamento','Valor','Situação']],body:d.pend.map(p=>[p.liberada?'liberada':((p.dataRecebimento?fmtD(p.dataRecebimento):'a definir')+(p.estimada?' (prev.)':'')),p.venda.cliente,p.tipoN,fmt2(p.parte),p.liberada?'Em repasse':({atrasado:'Em atraso',semana:'Esta semana',pendente:'Prevista',semdata:'Sem data',cliente:'Cliente não pagou',aguardando:'Aguardando entrada'}[p.status]||'')]),columnStyles:{0:{cellWidth:34},1:{cellWidth:90},2:{cellWidth:36},3:{halign:'right',fontStyle:'bold',cellWidth:30},4:{cellWidth:'auto'}}}); else { doc.setFontSize(8.5); doc.setTextColor(...mut); doc.text('Nada pendente.',14,y+4); doc.lastAutoTable={finalY:y+4}; }
   y=doc.lastAutoTable.finalY+9; if(y>175){ doc.addPage(); y=20; }
   section(`${d.ceo?'Recebidas':'Já pagas a você'} (${d.reps.length})`);
-  if(d.reps.length) doc.autoTable({...common,startY:y,head:[['Data','Cliente','Lançamento','Valor']],body:d.reps.map(p=>[fmtD(d.ceo?p.dataCaixa:(p.dataRepasse||p.dataCaixa)),p.venda.cliente,p.tipoN,fmt2(p.parte)]),columnStyles:{0:{cellWidth:26},1:{cellWidth:120},2:{cellWidth:40},3:{halign:'right',cellWidth:30}}}); else { doc.setFontSize(8.5); doc.setTextColor(...mut); doc.text('Nada pago ainda.',14,y+4); doc.lastAutoTable={finalY:y+4}; }
+  if(d.reps.length) doc.autoTable({...common,startY:y,head:[['Data','Cliente','Lançamento','Valor']],body:d.reps.map(p=>[fmtD(d.ceo?p.dataCaixa:(p.dataRepasse||p.dataCaixa)),p.venda.cliente,p.tipoN+(!d.ceo&&p.adiantado?' · adiantamento':''),fmt2(p.parte)]),columnStyles:{0:{cellWidth:26},1:{cellWidth:120},2:{cellWidth:40},3:{halign:'right',cellWidth:30}}}); else { doc.setFontSize(8.5); doc.setTextColor(...mut); doc.text('Nada pago ainda.',14,y+4); doc.lastAutoTable={finalY:y+4}; }
   y=doc.lastAutoTable.finalY+8; if(y>190){ doc.addPage(); y=20; }
   doc.setFontSize(7.5); doc.setTextColor(...mut); doc.text(doc.splitTextToSize('Valores calculados pelo Radar de Comissões da Fortal. Datas de parcelas são previsões (30 dias após o último recebimento, ajustadas à regra da construtora) e podem mudar conforme o pagamento do cliente.',R-14),14,y);
   const n=doc.getNumberOfPages(); for(let i=1;i<=n;i++){ doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(...mut); doc.text(`Fortal · ${d.nome} · ${fmtD(today)} · página ${i}/${n}`,R,205,{align:'right'}); }
@@ -2092,22 +2096,26 @@ function renderRepasses(){
   sel.innerHTML='<option value="">Todos os corretores</option>'+cfg.corretores.filter(c=>!c.ceo).map(c=>`<option>${esc(c.nome)}</option>`).join(''); sel.value=keep;
   const inst=allInstallments().filter(p=>p.pago && p.corretor>0);
   const devido=inst.filter(p=>!p.repassado), feito=inst.filter(p=>p.repassado);
-  const futuro=allInstallments().filter(p=>!p.pago && p.corretor>0);
+  const futuro=allInstallments().filter(p=>!p.pago && p.corretor>0 && !p.repassado);
+  const adiant=allInstallments().filter(p=>!p.pago && p.adiantado && p.corretor>0); // pago ao corretor antes de a Fortal receber
+  const adDesc=sales.reduce((a,s)=>{ const sc=schedule(s); return a+(sc.distrato?(sc.adiantadoDescoberto||0):0); },0);
   document.getElementById('kpisRep').innerHTML=`
     <div class="kpi hero"><div class="icon">${ICONS.wallet}</div><div class="label">A repassar agora</div><div class="kpi-value">${fmt(devido.reduce((a,p)=>a+p.corretor,0))}</div><div class="delta">${devido.length} lançamento${devido.length===1?'':'s'} já recebidos pela empresa</div></div>
     <div class="kpi"><div class="icon">${ICONS.check}</div><div class="label">Já repassado</div><div class="kpi-value">${fmt(feito.reduce((a,p)=>a+p.corretor,0))}</div><div class="delta">${feito.length} lançamentos</div></div>
     <div class="kpi"><div class="icon">${ICONS.clock}</div><div class="label">Repasses futuros</div><div class="kpi-value">${fmt(futuro.reduce((a,p)=>a+p.corretor,0))}</div><div class="delta">quando as comissões pendentes caírem</div></div>
-    <div class="kpi"><div class="icon">${ICONS.money}</div><div class="label">Fica na empresa (recebido)</div><div class="kpi-value">${fmt(allInstallments().filter(p=>p.pago).reduce((a,p)=>a+p.empresa,0))}</div><div class="delta">líquido efetivamente em caixa</div></div>`;
+    <div class="kpi"><div class="icon">${ICONS.money}</div><div class="label">Fica na empresa (recebido)</div><div class="kpi-value">${fmt(allInstallments().filter(p=>p.pago).reduce((a,p)=>a+p.empresa,0))}</div><div class="delta">líquido efetivamente em caixa</div></div>${(adiant.length||adDesc>0.005)?`
+    <div class="kpi"><div class="icon">${ICONS.clock}</div><div class="label">Adiantado sem a Fortal ter recebido</div><div class="kpi-value">${fmt(adiant.reduce((a,p)=>a+p.corretor,0)+adDesc)}</div><div class="delta">${adiant.length?`${adiant.length} parcela${adiant.length===1?'':'s'}; baixa quando a construtora pagar`:''}${adDesc>0.005?`${adiant.length?' · ':''}${fmt(adDesc)} sem cobertura (distrato)`:''}</div></div>`:''}`;
   const per={};
   cfg.corretores.filter(c=>!c.ceo).forEach(c=>per[c.nome]={d:0,dn:0,f:0,fu:0});
   inst.forEach(p=>{ const n=p.venda.corretor; per[n]=per[n]||{d:0,dn:0,f:0,fu:0}; if(p.repassado) per[n].f+=p.corretor; else { per[n].d+=p.corretor; per[n].dn++; } });
   futuro.forEach(p=>{ const n=p.venda.corretor; per[n]=per[n]||{d:0,dn:0,f:0,fu:0}; per[n].fu+=p.corretor; });
-  const rows=Object.entries(per).map(([n,v])=>({n,...v})).filter(r=>r.d||r.f||r.fu).sort((a,b)=>b.d-a.d);
-  document.getElementById('tblRepBrokers').innerHTML=rows.length?`<thead><tr><th>Corretor</th><th class="r">A repassar</th><th class="r">Já repassado</th><th class="r">Futuro (pendente)</th><th class="r">Total gerado</th></tr></thead><tbody>${rows.map(r=>`<tr><td><div class="who"><span class="avatar">${initials(r.n)}</span><span class="name">${esc(r.n)}</span></div></td><td class="r tn"><b style="${r.d?'color:var(--warn)':''}">${fmt(r.d)}</b>${r.dn?`<div class="sub">${r.dn} lançamento${r.dn>1?'s':''}</div>`:''}</td><td class="r tn">${fmt(r.f)}</td><td class="r tn">${fmt(r.fu)}</td><td class="r tn">${fmt(r.d+r.f+r.fu)}</td></tr>`).join('')}</tbody>`:'<tr><td><div class="empty">Nenhum repasse.</div></td></tr>';
+  adiant.forEach(p=>{ const n=p.venda.corretor; per[n]=per[n]||{d:0,dn:0,f:0,fu:0}; per[n].ad=(per[n].ad||0)+p.corretor; });
+  const rows=Object.entries(per).map(([n,v])=>({n,...v})).filter(r=>r.d||r.f||r.fu||r.ad).sort((a,b)=>b.d-a.d);
+  document.getElementById('tblRepBrokers').innerHTML=rows.length?`<thead><tr><th>Corretor</th><th class="r">A repassar</th><th class="r">Já repassado</th><th class="r">Futuro (pendente)</th><th class="r">Total gerado</th></tr></thead><tbody>${rows.map(r=>`<tr><td><div class="who"><span class="avatar">${initials(r.n)}</span><span class="name">${esc(r.n)}</span></div></td><td class="r tn"><b style="${r.d?'color:var(--warn)':''}">${fmt(r.d)}</b>${r.dn?`<div class="sub">${r.dn} lançamento${r.dn>1?'s':''}</div>`:''}</td><td class="r tn">${fmt(r.f+(r.ad||0))}${r.ad?`<div class="sub">${fmt(r.ad)} adiantado</div>`:''}</td><td class="r tn">${fmt(r.fu)}</td><td class="r tn">${fmt(r.d+r.f+r.fu+(r.ad||0))}</td></tr>`).join('')}</tbody>`:'<tr><td><div class="empty">Nenhum repasse.</div></td></tr>';
   let list = repFilter==='devido'? devido : repFilter==='feito'? feito : inst;
   if(sel.value) list=list.filter(p=>p.venda.corretor===sel.value);
   list.sort((a,b)=>(b.dataCaixa||'').localeCompare(a.dataCaixa||''));
-  document.getElementById('tblRep').innerHTML=list.length?`<thead><tr><th>Recebido em</th><th>Cliente</th><th>Corretor</th><th>Lançamento</th><th class="r">Comissão</th><th class="r">Parte do corretor</th><th>Repasse</th><th></th></tr></thead><tbody>${list.map(p=>`<tr><td class="tn">${fmtD(p.dataCaixa)}</td><td><span class="name">${esc(p.venda.cliente)}</span><div class="sub">${esc(p.venda.construtora)}</div></td><td>${esc(p.venda.corretor)}</td><td>${p.tipo}</td><td class="r tn">${fmt2(p.comissao)}</td><td class="r tn"><b>${fmt2(p.corretor)}</b></td><td>${p.repassado?`<span class="tag ok"><span class="dot"></span>Repassado</span>${p.dataRepasse?`<div class="sub tn">em ${fmtD(p.dataRepasse)}</div>`:''}`:'<span class="tag warn"><span class="dot"></span>A repassar</span>'}</td><td class="r">${p.repassado?`<button class="btn sm" data-unrep="${p.venda.id}:${p.idx}">Desfazer</button>`:`<button class="btn sm primary" data-rep-do="${p.venda.id}:${p.idx}">Repassado</button>`}</td></tr>`).join('')}</tbody>`:'<tr><td><div class="empty">Nada neste filtro.</div></td></tr>';
+  document.getElementById('tblRep').innerHTML=list.length?`<thead><tr><th>Recebido em</th><th>Cliente</th><th>Corretor</th><th>Lançamento</th><th class="r">Comissão</th><th class="r">Parte do corretor</th><th>Repasse</th><th></th></tr></thead><tbody>${list.map(p=>`<tr><td class="tn">${fmtD(p.dataCaixa)}</td><td><span class="name">${esc(p.venda.cliente)}</span><div class="sub">${esc(p.venda.construtora)}</div></td><td>${esc(p.venda.corretor)}</td><td>${p.tipo}</td><td class="r tn">${fmt2(p.comissao)}</td><td class="r tn"><b>${fmt2(p.corretor)}</b></td><td>${p.repassado?`<span class="tag ok"><span class="dot"></span>${p.adiantado?'Adiantado':'Repassado'}</span>${p.dataRepasse?`<div class="sub tn">em ${fmtD(p.dataRepasse)}</div>`:''}`:'<span class="tag warn"><span class="dot"></span>A repassar</span>'}</td><td class="r">${p.repassado?`<button class="btn sm" data-unrep="${p.venda.id}:${p.idx}">Desfazer</button>`:`<button class="btn sm primary" data-rep-do="${p.venda.id}:${p.idx}">Repassado</button>`}</td></tr>`).join('')}</tbody>`:'<tr><td><div class="empty">Nada neste filtro.</div></td></tr>';
   document.querySelectorAll('[data-rep-do]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.repDo.split(':'); askDate('Registrar repasse ao corretor', today, d=>toggleRepasse(id,Number(i),true,d)); }));
   document.querySelectorAll('[data-unrep]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.unrep.split(':'); toggleRepasse(id,Number(i),false); }));
 }
@@ -2231,10 +2239,34 @@ let toastT; function toast(m){ const t=document.getElementById('toast'); t.textC
 
 document.getElementById('btnNew').addEventListener('click',()=>openForm(null));
 /* Ações da tela Recebimentos nova (cronograma.js): os mesmos passos dos botões de sempre, com as mesmas perguntas. */
+// adiantamento da parte do corretor: grava os repasses e o histórico da venda
+async function gravarAdiantamento(id, s, patch, msg){
+  if(db){ try{ await db.collection('vendas').doc(id).update(patch); toast(msg); }catch(e){ toast('Não foi possível salvar'); } }
+  else { const i=sales.findIndex(v=>v.id===id); sales[i]={...s,...patch}; saveLocal(); render(); toast(msg); }
+}
 const acoesRecebimentos = {
   pode: () => !readOnly && !brokerMode,
-  recebido(id, i){ const s=sales.find(x=>x.id===id); if(!s) return; const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataRecebimento&&p.dataRecebimento<=today)?p.dataRecebimento:today; askDate('Registrar recebimento', sug, (d,val,ck)=>togglePaid(id,Number(i),true,d,val,ck), {valor:p?p.comissao:0, check:(p&&p.corretor>0)?{label:`Repasse de ${fmt2(p.corretor)} ao corretor ${esc(s.corretor)} feito na mesma data`,checked:true}:null}); },
+  recebido(id, i){ const s=sales.find(x=>x.id===id); if(!s) return; const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataRecebimento&&p.dataRecebimento<=today)?p.dataRecebimento:today; askDate('Registrar recebimento', sug, (d,val,ck)=>togglePaid(id,Number(i),true,d,val,ck), {valor:p?p.comissao:0, check:(p&&p.corretor>0&&!p.repassado)?{label:`Repasse de ${fmt2(p.corretor)} ao corretor ${esc(s.corretor)} feito na mesma data`,checked:true}:null}); },
   desfazer(id, i){ togglePaid(id,Number(i),false); },
+  // adiantamento: a Fortal paga ao corretor a parte dele das parcelas que a construtora ainda não pagou
+  adiantar(id, data){ if(readOnly){ toast('Somente leitura'); return; } const s=sales.find(v=>v.id===id); if(!s) return;
+    const d=/^\d{4}-\d{2}-\d{2}$/.test(String(data||''))?String(data):today;
+    const sc=schedule(s); const alvo=sc.list.filter(p=>!p.pago && p.corretor>0.005 && !p.repassado);
+    if(!alvo.length){ toast('Nada a adiantar nesta venda'); return; }
+    const reps=s.repasses ? {...s.repasses} : (String(s.repasseCorretor||'').toLowerCase()==='pago' ? Object.fromEntries(sc.list.filter(x=>x.pago).map(x=>[x.idx,{pago:true,data:null}])) : {});
+    alvo.forEach(p=>{ reps[p.idx]={pago:true, data:d, adiantamento:true}; });
+    const tot=alvo.reduce((a,p)=>a+p.corretor,0);
+    const hist=logHist(s, `adiantou o repasse de ${fmt2(tot)} ao corretor${s.corretor?' '+s.corretor:''} em ${fmtD(d)} (${alvo.length===1?'1 parcela':alvo.length+' parcelas'}), antes de a Fortal receber da construtora`);
+    gravarAdiantamento(id, s, {repasses:reps, historico:hist}, 'Adiantamento registrado');
+  },
+  desfazerAdiantamento(id){ if(readOnly){ toast('Somente leitura'); return; } const s=sales.find(v=>v.id===id); if(!s) return;
+    const sc=schedule(s); const alvo=sc.list.filter(p=>p.adiantado && !p.pago);
+    if(!alvo.length){ toast('Nada adiantado em aberto nesta venda'); return; }
+    const reps={...(s.repasses||{})}; alvo.forEach(p=>{ delete reps[p.idx]; });
+    const tot=alvo.reduce((a,p)=>a+p.corretor,0);
+    const hist=logHist(s, `desfez o adiantamento do repasse de ${fmt2(tot)} ao corretor (${alvo.length===1?'1 parcela':alvo.length+' parcelas'})`);
+    gravarAdiantamento(id, s, {repasses:reps, historico:hist}, 'Adiantamento desfeito');
+  },
   // marcar várias: uma gravação por venda, com todas as parcelas dela juntas
   clientePagouLote(itens){ if(readOnly){ toast('Somente leitura'); return; }
     const porVenda=new Map(); (itens||[]).forEach(x=>{ if(!x||!x.id) return; if(!porVenda.has(x.id)) porVenda.set(x.id,[]); porVenda.get(x.id).push(x); });

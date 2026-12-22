@@ -371,6 +371,16 @@ body.rc-ativo #sec-installments > :not(#raCrono){display:none!important}
 .rc-h3{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:0 0 8px;flex-wrap:wrap}
 .rc-h3 h3{margin:0}
 .rc-prog-nota{font-size:12px;color:var(--ra-mut);margin:-2px 0 8px}
+.rc-adi{display:grid;gap:6px}
+.rc-adi .rc-resumo{margin:0}
+.rc-adi .bts{display:flex;gap:6px;flex-wrap:wrap}
+.rc-adi-lista{list-style:none;margin:0 0 12px;padding:0;max-height:min(260px,40vh);overflow:auto;border:1px solid var(--line-strong);border-radius:10px}
+.rc-adi-lista li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:7px 12px;font-size:13px;border-top:1px solid var(--line-strong)}
+.rc-adi-lista li:first-child{border-top:0}
+.rc-adi-lista li span{color:var(--ink);min-width:0}
+.rc-adi-lista li b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.rc-adi-lista li.tot{font-weight:700}
+.rc-adi-data{display:flex;flex-direction:column;gap:2px;font-size:12px;font-weight:700;color:var(--ra-mut)}
 .rc-dlg.larga{width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 40px);display:flex;flex-direction:column}
 .rc-dlg .rc-linhas{overflow:auto;display:flex;flex-direction:column;gap:6px;padding:2px;margin:0 -2px}
 .rc-dlg .rc-lin{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 40px;gap:8px;align-items:center}
@@ -417,7 +427,7 @@ function aviso(msg){
   const t = $('toast'); if(!t) return;
   t.textContent = msg; t.classList.add('show'); clearTimeout(aviso.tm); aviso.tm = setTimeout(() => t.classList.remove('show'), 3200);
 }
-const ROT_ACAO = {recebido: 'Recebido', clientePagou: 'Cliente pagou', entradaPaga: 'Entrada paga', adiar: 'Adiar', ajustarData: 'Ajustar data', cobrado: 'Cobrado', copiarMensagem: 'Copiar mensagem', desfazer: 'Desfazer recebimento', abrirVenda: 'Abrir a venda', exportar: 'Exportar'};
+const ROT_ACAO = {recebido: 'Recebido', clientePagou: 'Cliente pagou', entradaPaga: 'Entrada paga', adiar: 'Adiar', ajustarData: 'Ajustar data', cobrado: 'Cobrado', copiarMensagem: 'Copiar mensagem', desfazer: 'Desfazer recebimento', abrirVenda: 'Abrir a venda', exportar: 'Exportar', adiantar: 'Adiantar a parte do corretor', desfazerAdiantamento: 'Desfazer adiantamento'};
 function agir(acao, id, idx){
   const a = telas() && telas().acoes;
   if(emPrevia() || !a || typeof a[acao] !== 'function'){ aviso(`Prévia: aqui o botão "${ROT_ACAO[acao] || acao}" faria a ação de sempre. Nada foi gravado.`); return; }
@@ -858,6 +868,65 @@ function cronogramaConstrutora(id){
   requestAnimationFrame(() => { fundo.classList.add('on'); dlg.classList.add('on'); const f = dlg.querySelector('[data-d]'); if(f) f.focus(); });
 }
 
+/* ---------- adiantamento da parte do corretor ---------- */
+// a Fortal paga ao corretor, antes de receber da construtora, a parte dele das parcelas em aberto
+function dialogo(html, foco, aoConfirmar){
+  const fundo = document.createElement('div'); fundo.className = 'rc-fundo dlg';
+  const dlg = document.createElement('div'); dlg.className = 'rc-dlg rc'; dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-labelledby', 'rcAdiTit');
+  dlg.innerHTML = html;
+  document.body.appendChild(fundo); document.body.appendChild(dlg);
+  const volta = document.activeElement;
+  const fechar = () => { document.removeEventListener('keydown', tecla, true); fundo.remove(); dlg.remove(); if(volta && volta.isConnected) volta.focus(); };
+  const tecla = e => { if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); fechar(); } };
+  document.addEventListener('keydown', tecla, true);
+  fundo.addEventListener('click', fechar);
+  dlg.addEventListener('click', e => {
+    if(e.target.closest('[data-dlg-nao]')){ fechar(); return; }
+    if(!e.target.closest('[data-dlg-sim]')) return;
+    if(aoConfirmar(dlg) !== false) fechar();
+  });
+  requestAnimationFrame(() => { fundo.classList.add('on'); dlg.classList.add('on'); const f = dlg.querySelector(foco); if(f) f.focus(); });
+}
+function adiantarCorretor(id){
+  const t = telas(); if(!t) return;
+  const D = montar(t); const v = D.vendas.get(id); if(!v) return;
+  const {s, sc} = v;
+  const L = sc.list.filter(p => !p.pago && p.corretor > 0.005 && !p.repassado);
+  if(!L.length){ aviso('Nada a adiantar nesta venda.'); return; }
+  const tot = L.reduce((a, p) => a + p.corretor, 0);
+  const nome = s.corretor ? esc(s.corretor) : 'o corretor';
+  const rot = p => p.idx === 0 && !p.semEntrada ? 'Entrada' : p.tipo;
+  dialogo(`<h2 id="rcAdiTit">Adiantar a parte do corretor</h2>`
+    + `<p>A Fortal paga agora a ${nome} a parte dele de ${pl(L.length, 'parcela', 'parcelas')} que a construtora ainda não pagou. No extrato dele, elas aparecem como adiantamento. Quando a construtora pagar, não há repasse a fazer: a parte dele fica na Fortal.</p>`
+    + `<ul class="rc-adi-lista">${L.map(p => `<li><span>${esc(rot(p))}${p.dataRecebimento ? ` · prevista para ${dmy(p.dataRecebimento)}` : ''}</span><b>${R2(p.corretor)}</b></li>`).join('')}<li class="tot"><span>Total para ${nome}</span><b>${R2(tot)}</b></li></ul>`
+    + `<label class="rc-adi-data">Data do adiantamento<input type="date" data-dia value="${D.hoje}" aria-label="Data do adiantamento"></label>`
+    + `<div class="bts"><button type="button" class="btn sm ghost" data-dlg-nao>Cancelar</button><button type="button" class="btn sm primary" data-dlg-sim>Adiantar ${R2(tot)}</button></div>`,
+  '[data-dia]', dlg => {
+    const dia = (dlg.querySelector('[data-dia]') || {}).value || '';
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(dia)){ aviso('Informe a data do adiantamento.'); return false; }
+    const a = t.acoes;
+    if(emPrevia() || !a || typeof a.adiantar !== 'function') aviso(`Prévia: ${R2(tot)} adiantados a ${s.corretor || 'o corretor'} em ${dmy(dia)}. Nada foi gravado.`);
+    else a.adiantar(id, dia);
+  });
+}
+function desfazerAdiantamento(id){
+  const t = telas(); if(!t) return;
+  const D = montar(t); const v = D.vendas.get(id); if(!v) return;
+  const {s, sc} = v;
+  const L = sc.list.filter(p => p.adiantado && !p.pago);
+  if(!L.length) return;
+  const tot = L.reduce((a, p) => a + p.corretor, 0);
+  const nome = s.corretor ? esc(s.corretor) : 'do corretor';
+  dialogo(`<h2 id="rcAdiTit">Desfazer o adiantamento?</h2>`
+    + `<p>${R2(tot)} de ${pl(L.length, 'parcela', 'parcelas')} voltam a aparecer como a receber no extrato de ${nome}. O que a construtora já pagou continua como repassado.</p>`
+    + `<div class="bts"><button type="button" class="btn sm ghost" data-dlg-nao>Cancelar</button><button type="button" class="btn sm primary" data-dlg-sim>Desfazer adiantamento</button></div>`,
+  '[data-dlg-nao]', () => {
+    const a = t.acoes;
+    if(emPrevia() || !a || typeof a.desfazerAdiantamento !== 'function') aviso('Prévia: o adiantamento seria desfeito. Nada foi gravado.');
+    else a.desfazerAdiantamento(id);
+  });
+}
+
 /* ---------- detalhe da venda ---------- */
 function painel(D){
   const v = D.vendas.get(C.aberto.id);
@@ -872,6 +941,8 @@ function painel(D){
     pn.addEventListener('click', e => {
       if(e.target.closest('[data-fechar]')){ fecharPainel(); return; }
       if(e.target.closest('[data-prog]')){ cronogramaConstrutora(C.aberto.id); return; }
+      if(e.target.closest('[data-adiantar]')){ adiantarCorretor(C.aberto.id); return; }
+      if(e.target.closest('[data-desadiantar]')){ desfazerAdiantamento(C.aberto.id); return; }
       const ac = e.target.closest('[data-acao]'); if(ac){ agir(ac.dataset.acao, C.aberto.id, ac.dataset.idx != null ? Number(ac.dataset.idx) : C.aberto.idx); return; }
       const tr = e.target.closest('tr[data-idx]'); if(tr){ C.aberto.idx = Number(tr.dataset.idx); desenhar(); }
     });
@@ -905,10 +976,22 @@ function painel(D){
     else dl.push(['Entrada do cliente', `${R2(p.valorCliente)} · ${it.b === 'aguardando' ? (it.idade > 0 ? `venceu ${dmy(it.venc)}, há ${pl(it.idade, 'dia', 'dias')}` : `vence ${dmy(it.venc)}`) : 'paga'}`]);
     if(!prog) dl.push(['Prazo da construtora', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
     if(p.pago) dl.push(['Recebido em', dmy(p.dataPago || p.dataCaixa)]);
-    dl.push(['Divisão', v.ceo || !p.corretor ? 'fica toda na empresa' : `empresa ${R2(p.empresa)} · corretor ${R2(p.corretor)}${p.pago ? (p.repassado ? ' (repassado)' : ' (falta repassar)') : ''}`]);
+    dl.push(['Divisão', v.ceo || !p.corretor ? 'fica toda na empresa' : `empresa ${R2(p.empresa)} · corretor ${R2(p.corretor)}${p.adiantado ? ` (adiantado em ${dmy(p.dataRepasse)})` : p.pago ? (p.repassado ? ' (repassado)' : ' (falta repassar)') : ''}`]);
     const cb = (s.cobrancas || {})[p.idx];
     if(cb) dl.push(['Cobrança', `cobrado em ${dmy(cb.data)}${cb.quem ? ' por ' + esc(cb.quem) : ''}`]);
     foco = `<div><h3>Lançamento selecionado</h3><div class="rc-foco"><div class="l1"><b>${esc(it.rotulo)}</b>${tagDe(it)}<span class="v">${R2(p.comissao)}</span></div><dl>${dl.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>${pode ? `<div class="bts">${bts.join('')}</div>` : ''}</div></div>`;
+  }
+  // adiantamento: a parte do corretor paga antes de a Fortal receber da construtora
+  let adi = '';
+  if(!v.ceo){
+    const adiantaveis = sc.list.filter(p => !p.pago && p.corretor > 0.005 && !p.repassado);
+    const adiantadas = sc.list.filter(p => p.adiantado && !p.pago);
+    const lin = [], bt = [];
+    if(adiantadas.length){ const dt = adiantadas[0].dataRepasse; lin.push(`<p class="rc-resumo"><b>Adiantado ao corretor:</b> ${R2(adiantadas.reduce((a, p) => a + p.corretor, 0))}${dt ? ' em ' + dmy(dt) : ''}, de ${pl(adiantadas.length, 'parcela', 'parcelas')} que a Fortal ainda não recebeu da construtora.</p>`); }
+    if(sc.distrato && sc.adiantadoDescoberto > 0.005) lin.push(`<p class="rc-resumo" style="color:var(--crit)"><b>Adiantamento sem cobertura:</b> ${R2(sc.adiantadoDescoberto)} adiantados ao corretor, de parcelas que a construtora não vai pagar (distrato).</p>`);
+    if(podeAgir() && !sc.distrato && adiantaveis.length) bt.push(`<button type="button" class="btn sm ghost" data-adiantar>Adiantar a parte do corretor</button>`);
+    if(podeAgir() && adiantadas.length) bt.push(`<button type="button" class="btn sm ghost" data-desadiantar>Desfazer adiantamento</button>`);
+    if(lin.length || bt.length) adi = `<div class="rc-adi">${lin.join('')}${bt.length ? `<div class="bts">${bt.join('')}</div>` : ''}</div>`;
   }
   const curtoB = {atrasado: 'Atrasado', cliente: 'Sem confirm.', aguardando: 'Aguarda', pago: 'Já pagou', avencer: 'A vencer', recebido: 'Recebido'};
   const temProg = sc.list.some(x => x.programado);
@@ -924,7 +1007,7 @@ function painel(D){
   const pe = `<div class="rc-pn-pe"><small>${emPrevia() ? 'Prévia: os botões não gravam nada.' : podeAgir() ? 'Tudo o que você marcar fica no histórico da venda.' : 'Só leitura: quem entra com o código de dono marca os recebimentos.'}</small><button type="button" class="btn sm" data-acao="abrirVenda">${podeAgir() ? 'Abrir a venda' : 'Ver a venda'}</button></div>`;
   const rol = pn.querySelector('.rc-pn-corpo'); const topo = rol ? rol.scrollTop : 0;
   const tinhaFoco = !novo && pn.contains(document.activeElement);
-  pn.innerHTML = cab + `<div class="rc-pn-corpo">${foco}${tres}${parc}${hh}</div>` + pe;
+  pn.innerHTML = cab + `<div class="rc-pn-corpo">${foco}${tres}${adi}${parc}${hh}</div>` + pe;
   if(!novo){ const r = pn.querySelector('.rc-pn-corpo'); if(r) r.scrollTop = topo; if(tinhaFoco){ const x = pn.querySelector('tr.sel') || pn.querySelector('[data-fechar]'); if(x){ if(x.tagName === 'TR') x.tabIndex = -1; x.focus({preventScroll: true}); } } }
   if(novo){ requestAnimationFrame(() => { fundo.classList.add('on'); pn.classList.add('on'); const x = pn.querySelector('[data-fechar]'); if(x) x.focus(); }); }
 }
