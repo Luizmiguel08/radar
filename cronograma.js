@@ -66,7 +66,7 @@ const ARECEBER = new Set(['pago', 'avencer']);
 BALDE.areceber = {id: 'areceber', rot: 'A receber', dica: 'cliente já pagou e parcelas a vencer', um: 'lançamento', varios: 'lançamentos'};
 // marcar várias: só parcela de cliente ainda sem confirmação
 const MARCAVEL = new Set(['cliente', 'avencer']);
-const marcavel = it => MARCAVEL.has(it.b) && it.p.idx > 0 && !it.p.pago && !it.p.clientePagou && !it.p.programado;
+const marcavel = it => MARCAVEL.has(it.b) && (it.p.idx > 0 || it.p.boleto) && !it.p.pago && !it.p.clientePagou && (!it.p.programado || it.p.boleto);
 const chave = it => it.s.id + '|' + it.p.idx;
 const FAIXAS = [
   {id: 'a', rot: 'até 7 dias', de: -Infinity, ate: 7},
@@ -77,7 +77,7 @@ const FAIXAS = [
 const faixaDe = d => (FAIXAS.find(f => d >= f.de && d <= f.ate) || FAIXAS[0]).id;
 const ATRASO = new Set(['atrasado', 'cliente', 'aguardando']);
 // pagamento do cronograma da construtora depois do primeiro, ainda não recebido: "Programado", em Parcela a vencer
-const programadoAberto = p => !!p.programado && p.idx > 0 && !p.pago;
+const programadoAberto = p => !!p.programado && !p.boleto && p.idx > 0 && !p.pago;
 const baldeDe = p => p.pago ? 'recebido' : p.status === 'atrasado' ? 'atrasado' : p.status === 'cliente' ? 'cliente' : p.status === 'aguardando' ? 'aguardando' : programadoAberto(p) ? 'avencer' : p.clientePagou ? 'pago' : 'avencer';
 const prazoEntrada = cfg => { const n = Math.round(Number(cfg && cfg.prazoEntrada)); return n >= 1 && n <= 60 ? n : 7; };
 // a mesma régua da tela Entradas: data combinada, ou a data da entrada, ou a venda mais o prazo
@@ -440,8 +440,8 @@ function principal(it, hoje){
   if(b === 'cliente') return {acao: 'clientePagou', rot: 'Cliente pagou'};
   if(b === 'aguardando') return {acao: 'entradaPaga', rot: 'Entrada paga'};
   if(b === 'pago') return {acao: 'recebido', rot: 'Recebido'}; // o cliente já pagou: a construtora pode pagar antes do prazo
-  if(b === 'avencer' && p.programado) return p.dataRecebimento && p.dataRecebimento <= addD(segunda(hoje), 6) ? {acao: 'recebido', rot: 'Recebido'} : null;
-  if(b === 'avencer' && p.idx > 0 && p.dataCliente && p.dataCliente <= addD(hoje, 7)) return {acao: 'clientePagou', rot: 'Cliente pagou'};
+  if(b === 'avencer' && p.programado && !p.boleto) return p.dataRecebimento && p.dataRecebimento <= addD(segunda(hoje), 6) ? {acao: 'recebido', rot: 'Recebido'} : null;
+  if(b === 'avencer' && (p.idx > 0 || p.boleto) && p.dataCliente && p.dataCliente <= addD(hoje, 7)) return {acao: 'clientePagou', rot: 'Cliente pagou'};
   return null;
 }
 function quando(it, hoje){
@@ -450,10 +450,10 @@ function quando(it, hoje){
   if(b === 'cliente') return `<b>${dm(p.dataCliente)}</b><small class="cli">venceu há ${pl(it.idade, 'dia', 'dias')}</small>`;
   if(b === 'aguardando') return `<b>${dm(it.venc)}</b>${it.idade > 0 ? `<small class="atr">entrada venceu há ${pl(it.idade, 'dia', 'dias')}</small>` : it.idade === 0 ? '<small>entrada vence hoje</small>' : `<small>entrada vence em ${pl(-it.idade, 'dia', 'dias')}</small>`}`;
   if(b === 'recebido') return `<b>${dm(p.dataPago || p.dataCaixa)}</b><small class="ok">recebido</small>`;
-  if(b === 'pago') return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b><small class="ok">${p.programado ? 'programado pela construtora' : (p.idx === 0 && !p.semEntrada ? 'entrada paga ' : 'cliente pagou ') + dm(p.dataClientePagou || p.dataCliente)}</small>`;
-  if(b === 'avencer' && p.programado) return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b><small>programado pela construtora</small>`;
-  if(b === 'avencer') return `<b>${p.dataCliente ? dm(p.dataCliente) : 'sem data'}</b><small>${p.estimada ? 'previsão: +30 dias' : p.manual ? 'data ajustada' : p.dataRecebimento ? 'prazo ' + dm(p.dataRecebimento) : ''}</small>`;
-  const sub = p.idx > 0 && p.clientePagou ? `<small class="ok">cliente pagou ${dm(p.dataClientePagou || p.dataCliente)}</small>`
+  if(b === 'pago') return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b><small class="ok">${p.programado && !p.boleto ? 'programado pela construtora' : (p.idx === 0 && !p.semEntrada ? 'entrada paga ' : 'cliente pagou ') + dm(p.dataClientePagou || p.dataCliente)}</small>`;
+  if(b === 'avencer' && p.programado && !p.boleto) return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b><small>programado pela construtora</small>`;
+  if(b === 'avencer') return `<b>${p.dataCliente ? dm(p.dataCliente) : 'sem data'}</b><small>${p.boleto ? 'boleto da pagadoria' : p.estimada ? 'previsão: +30 dias' : p.manual ? 'data ajustada' : p.dataRecebimento ? 'prazo ' + dm(p.dataRecebimento) : ''}</small>`;
+  const sub = (p.idx > 0 || p.boleto) && p.clientePagou ? `<small class="ok">cliente pagou ${dm(p.dataClientePagou || p.dataCliente)}</small>`
     : p.estimada ? '<small>previsão: +30 dias</small>' : p.manual ? '<small>data ajustada</small>' : p.idx > 0 && p.dataCliente ? `<small>cliente paga ${dm(p.dataCliente)}</small>` : '';
   return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b>${sub}`;
 }
@@ -489,7 +489,7 @@ function grupos(L, hoje){
     else if(it.b === 'aguardando') g = it.idade > 0 ? add('ag1', 'Entrada vencida', 1, 'atr') : add('ag2', 'Entrada no prazo', 2, '');
     else if(it.b === 'recebido'){ const k = (it.dref || '0000-00').slice(0, 7); g = add('r' + k, k === '0000-00' ? 'Sem data' : mesNome(k), -Number(k.replace('-', '')), '', true); }
     // pagamento programado: o grupo é o mês em que a construtora programou pagar, não o da entrada do cliente
-    else if(it.b === 'avencer' && it.p.programado){ const d = it.p.dataRecebimento; if(!d) g = add('vz', 'Sem data', 9e9, ''); else { const k = d.slice(0, 7); g = add('vp' + k, `Programado pela construtora para ${MESES[Number(k.slice(5, 7)) - 1]} de ${k.slice(0, 4)}`, Number(k.replace('-', '')) + 0.5, '', true); } }
+    else if(it.b === 'avencer' && it.p.programado && !it.p.boleto){ const d = it.p.dataRecebimento; if(!d) g = add('vz', 'Sem data', 9e9, ''); else { const k = d.slice(0, 7); g = add('vp' + k, `Programado pela construtora para ${MESES[Number(k.slice(5, 7)) - 1]} de ${k.slice(0, 4)}`, Number(k.replace('-', '')) + 0.5, '', true); } }
     else if(it.b === 'avencer'){ const d = it.p.dataCliente; if(!d) g = add('vz', 'Sem data', 9e9, ''); else { const k = d.slice(0, 7); g = add('v' + k, `Cliente paga em ${MESES[Number(k.slice(5, 7)) - 1]} de ${k.slice(0, 4)}`, Number(k.replace('-', '')), '', true); } }
     else {
       const d = it.p.dataRecebimento;
@@ -963,18 +963,18 @@ function painel(D){
     const pode = podeAgir();
     if(a) bts.push(`<button type="button" class="btn sm primary" data-acao="${a.acao}">${a.rot}</button>`);
     if(!p.pago){
-      if(p.idx > 0 && !p.clientePagou && (!a || a.acao !== 'clientePagou')) bts.push(`<button type="button" class="btn sm" data-acao="clientePagou">Cliente pagou</button>`);
+      if((p.idx > 0 || p.boleto) && !p.clientePagou && (!a || a.acao !== 'clientePagou')) bts.push(`<button type="button" class="btn sm" data-acao="clientePagou">Cliente pagou</button>`);
       if(it.b !== 'aguardando' && (!a || a.acao !== 'recebido')) bts.push(`<button type="button" class="btn sm" data-acao="recebido">Recebido</button>`);
-      if(it.b === 'cliente') bts.push(`<button type="button" class="btn sm" data-acao="cobrado">Cobrado</button>`, `<button type="button" class="btn sm" data-acao="copiarMensagem">Copiar mensagem</button>`, `<button type="button" class="btn sm ghost" data-acao="adiar">Adiar</button>`);
+      if(it.b === 'cliente') bts.push(`<button type="button" class="btn sm" data-acao="cobrado">Cobrado</button>`, `<button type="button" class="btn sm" data-acao="copiarMensagem">Copiar mensagem</button>`, ...(p.boleto ? [] : [`<button type="button" class="btn sm ghost" data-acao="adiar">Adiar</button>`]));
       if(p.idx > 0 && !p.programado) bts.push(`<button type="button" class="btn sm ghost" data-acao="ajustarData">Ajustar data</button>`);
     } else bts.push(`<button type="button" class="btn sm ghost" data-acao="desfazer">Desfazer recebimento</button>`);
     const dl = [];
     // pagamento programado: a data é a do portal da construtora, não a do cliente
-    const prog = p.programado && p.idx > 0;
+    const prog = p.programado && !p.boleto && p.idx > 0;
     if(prog) dl.push(['Programado pela construtora', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
     else if(p.idx > 0 || p.semEntrada) dl.push(['Cliente paga', `${dmy(p.dataCliente)}${p.clientePagou ? ` · pagou ${dmy(p.dataClientePagou || p.dataCliente)}` : it.b === 'cliente' ? ` · venceu há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
     else dl.push(['Entrada do cliente', `${R2(p.valorCliente)} · ${it.b === 'aguardando' ? (it.idade > 0 ? `venceu ${dmy(it.venc)}, há ${pl(it.idade, 'dia', 'dias')}` : `vence ${dmy(it.venc)}`) : 'paga'}`]);
-    if(!prog) dl.push(['Prazo da construtora', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
+    if(!prog) dl.push([p.boleto ? 'Prazo da pagadoria' : 'Prazo da construtora', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
     if(p.pago) dl.push(['Recebido em', dmy(p.dataPago || p.dataCaixa)]);
     dl.push(['Divisão', v.ceo || !p.corretor ? 'fica toda na empresa' : `empresa ${R2(p.empresa)} · corretor ${R2(p.corretor)}${p.adiantado ? ` (adiantado em ${dmy(p.dataRepasse)})` : p.pago ? (p.repassado ? ' (repassado)' : ' (falta repassar)') : ''}`]);
     const cb = (s.cobrancas || {})[p.idx];
@@ -996,8 +996,8 @@ function painel(D){
   const curtoB = {atrasado: 'Atrasado', cliente: 'Sem confirm.', aguardando: 'Aguarda', pago: 'Já pagou', avencer: 'A vencer', recebido: 'Recebido'};
   const temProg = sc.list.some(x => x.programado);
   const btProg = podeAgir() && !sc.distrato ? `<button type="button" class="btn sm ghost" data-prog>${temProg ? 'Editar cronograma da construtora' : 'Cronograma da construtora'}</button>` : '';
-  const parc = `<div><div class="rc-h3"><h3>Todas as parcelas</h3>${btProg}</div>${temProg ? '<p class="rc-prog-nota">Datas e valores programados pela construtora (portal).</p>' : ''}<div class="tscroll"><table class="rc-parc"><thead><tr><th>Lançamento</th><th>Cliente</th><th>Repasse</th><th class="r">Comissão</th><th>Situação</th></tr></thead><tbody>`
-    + v.itens.map(x => `<tr data-idx="${x.p.idx}" class="${x === it ? 'sel' : ''}"><td>${x.p.idx === 0 && !x.p.semEntrada ? 'Entrada' : esc(x.p.tipo)}</td><td>${x.p.programado && x.p.idx > 0 ? '–' : dm(x.p.dataCliente)}</td><td>${x.p.pago ? dm(x.p.dataPago || x.p.dataCaixa) : dm(x.p.dataRecebimento)}</td><td class="r">${R2(x.p.comissao)}</td><td>${tagDe(x) === TAG_PROG ? TAG_PROG : `<span class="rc-tag ${x.b}"><i></i>${curtoB[x.b]}</span>`}</td></tr>`).join('')
+  const parc = `<div><div class="rc-h3"><h3>Todas as parcelas</h3>${btProg}</div>${temProg ? (sc.list.every(x => x.boleto) ? '<p class="rc-prog-nota">Boletos da pagadoria: cada parcela espera o cliente pagar o boleto.</p>' : '<p class="rc-prog-nota">Datas e valores programados pela construtora (portal).</p>') : ''}<div class="tscroll"><table class="rc-parc"><thead><tr><th>Lançamento</th><th>Cliente</th><th>Repasse</th><th class="r">Comissão</th><th>Situação</th></tr></thead><tbody>`
+    + v.itens.map(x => `<tr data-idx="${x.p.idx}" class="${x === it ? 'sel' : ''}"><td>${x.p.idx === 0 && !x.p.semEntrada ? 'Entrada' : esc(x.p.tipo)}</td><td>${x.p.programado && !x.p.boleto && x.p.idx > 0 ? '–' : dm(x.p.dataCliente)}</td><td>${x.p.pago ? dm(x.p.dataPago || x.p.dataCaixa) : dm(x.p.dataRecebimento)}</td><td class="r">${R2(x.p.comissao)}</td><td>${tagDe(x) === TAG_PROG ? TAG_PROG : `<span class="rc-tag ${x.b}"><i></i>${curtoB[x.b]}</span>`}</td></tr>`).join('')
     + `</tbody></table></div>${sc.restante > 0.005 && sc.semParcela ? `<p class="rc-resumo" style="margin-top:8px">Faltam ${R2(sc.restante)} sem parcela definida.</p>` : ''}</div>`;
   const cobr = Object.entries(s.cobrancas || {}).map(([i, c]) => ({data: c.data || '', txt: `Cobrou o cliente pela ${i === '0' ? 'entrada' : 'parcela ' + i}`, quem: c.quem || ''}));
   const cont = (Array.isArray(s.entradaContatos) ? s.entradaContatos : []).map(c => ({data: c.data || '', txt: 'Contato sobre a entrada', quem: c.quem || ''}));

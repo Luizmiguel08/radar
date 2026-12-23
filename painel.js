@@ -75,7 +75,7 @@ function doMes(L, M, hoje){
     if(p.clientePagou && p.dataRecebimento && p.dataRecebimento.startsWith(M.k)) certo.push(x);
     // no mês corrente, o que atrasou de meses anteriores também falta receber
     if(M.atual && p.clientePagou && p.dataRecebimento && p.dataRecebimento < `${M.k}-01`) antes.push(x);
-    if(p.idx > 0 && !p.programado && !p.clientePagou && s.entradaPaga !== false && dentro(p.dataCliente)) parc.push(x);
+    if((p.idx > 0 || p.boleto) && (!p.programado || p.boleto) && !p.clientePagou && s.entradaPaga !== false && dentro(p.dataCliente)) parc.push(x);
     if(p.idx === 0 && s.entradaPaga === false && dentro(s.dataEntrada)) ent.push(x);
   }
   const soma = (xs, f) => xs.reduce((a, x) => a + f(x), 0);

@@ -694,11 +694,11 @@ body.broker .broker-bar{display:flex}
 <div id="modalRoot"></div>
 <div class="toast" id="toast"></div>
 
-<script src="radar-app.js?v=1d0e97a259"></script>
+<script src="radar-app.js?v=fa1c2431e7"></script>
 <script src="caixa.js?v=cefb315b47"></script>
 <script src="lucro.js?v=c0a1e2848a"></script>
-<script src="painel.js?v=7a4bfd536a"></script>
-<script src="cronograma.js?v=2b678851be"></script>
+<script src="painel.js?v=7d0d72c9e9"></script>
+<script src="cronograma.js?v=67901e9851"></script>
 <script>
 (function(){
 'use strict';
@@ -798,10 +798,12 @@ function schedule(s){
   if(semEntrada){ list.forEach(p=>{ p.tipo = `Parcela ${p.idx+1}`; p.semEntrada=true; }); }
   // cronograma programado pela construtora (portal): datas e valores exatos, no lugar da entrada e das parcelas calculadas
   const prog = Array.isArray(s.programado) ? s.programado.filter(x=>x&&x.data&&Number(x.valor)>0) : [];
+  // pagadoria: o cliente paga cada boleto do cronograma no vencimento; cada um espera a confirmação de pagamento
+  const boleto = prog.length>0 && String(s.formaPagamento||'').trim().toLowerCase()==='pagadoria';
   if(prog.length){
     list.length = 0;
-    const comEntrada = entrada>0 || !!s.integral;
-    prog.forEach((x,k)=>{ const c = realV(k)!=null ? realV(k) : Number(x.valor); list.push({idx:k, tipo: comEntrada ? (k===0 ? 'Entrada' : `Parcela ${k}`) : `Parcela ${k+1}`, dataCliente:s.dataEntrada||'', valorCliente: k===0 ? entrada : 0, comissao:c, dataRecebimento:String(x.data), programado:true, semEntrada:!comEntrada, ...split(c)}); });
+    const comEntrada = !boleto && (entrada>0 || !!s.integral);
+    prog.forEach((x,k)=>{ const c = realV(k)!=null ? realV(k) : Number(x.valor); list.push({idx:k, tipo: comEntrada ? (k===0 ? 'Entrada' : `Parcela ${k}`) : `Parcela ${k+1}`, dataCliente: boleto ? String(x.data) : (s.dataEntrada||''), valorCliente: k===0 && !boleto ? entrada : 0, comissao:c, dataRecebimento:String(x.data), programado:true, boleto, semEntrada:!comEntrada, ...split(c)}); });
     rest = total - list.reduce((a,p)=>a+p.comissao,0);
   }
   const rec = s.recebimentos||{};
@@ -839,8 +841,9 @@ function schedule(s){
     const r = rec[p.idx];
     p.pago = !!(r && r.pago);
     const cpi = cpAll[p.idx];
-    p.clientePagou = (p.idx===0 || p.programado) ? s.entradaPaga!==false : !!(cpi && cpi.pago);
-    p.dataClientePagou = (p.idx===0 || p.programado) ? (s.entradaPaga!==false ? (s.dataEntrada||null) : null) : (cpi && cpi.data || null);
+    const pelaEntrada = !p.boleto && (p.idx===0 || p.programado);
+    p.clientePagou = pelaEntrada ? s.entradaPaga!==false : !!(cpi && cpi.pago);
+    p.dataClientePagou = pelaEntrada ? (s.entradaPaga!==false ? (s.dataEntrada||null) : null) : (cpi && cpi.data || null);
     p.dataPago = r && r.dataPago || null;
     p.dataCaixa = p.dataPago || p.dataRecebimento || p.dataCliente || '';
     const rp = reps ? reps[p.idx] : null;
@@ -850,7 +853,7 @@ function schedule(s){
     if(p.pago) p.status='pago';
     else if(s.entradaPaga===false) p.status='aguardando';
     else if(!p.dataRecebimento) p.status='semdata';
-    else if(p.idx>0 && !p.clientePagou && p.dataCliente && p.dataCliente < today) p.status='cliente'; // parcela do cliente vencida sem confirmação de pagamento
+    else if((p.idx>0 || p.boleto) && !p.clientePagou && p.dataCliente && p.dataCliente < today) p.status='cliente'; // parcela do cliente vencida sem confirmação de pagamento
     else if(p.dataRecebimento < today) p.status='atrasado';
     else if(p.dataRecebimento>=wMon && p.dataRecebimento<=wSun) p.status='semana';
     else p.status='pendente';
@@ -1608,7 +1611,7 @@ function renderInstallments(){
   if(!inst.length){ t.innerHTML='<tr><td><div class="empty">Nenhum lançamento neste filtro.</div></td></tr>'; return; }
   if(instFilter==='parcelas'){ renderParcelasAtraso(t, inst); return; }
   t.innerHTML=`<thead><tr><th>Prazo</th><th>Cliente pagou</th><th>Cliente</th><th>Lançamento</th><th class="r">Cliente paga</th><th class="r">Comissão</th><th class="r">Empresa</th><th class="r">Corretor</th><th>Status</th><th></th></tr></thead><tbody>${inst.map(p=>`<tr><td class="tn"><b>${fmtD(p.dataRecebimento)}</b>${p.estimada?'<div class="sub">prev. +30d</div>':p.manual?'<div class="sub">data ajustada</div>':p.contrato?'<div class="sub">data do contrato</div>':''}</td><td class="tn">${fmtD(p.dataCliente)}${p.idx>0&&!p.pago?(p.clientePagou?`<div class="sub" style="color:var(--good)">✓ confirmado</div>`:`<div class="sub">${p.status==='cliente'?'venceu · sem confirmação':'previsto'}</div>`):''}</td><td><span class="name">${esc(p.venda.cliente)}</span><div class="sub">${esc(p.venda.corretor)} · ${esc(p.venda.construtora)}</div></td><td>${p.tipo}${(p.idx>0||p.semEntrada)?`<div class="sub">de ${p.semEntrada?p.sched.list.length:p.sched.list.length-1}</div>`:(instFilter==='aguardando'&&p.sched.list.length>1?`<div class="sub">+ ${p.sched.list.length-1} parcela${p.sched.list.length-1===1?'':'s'} · total ${fmt(p.sched.total)}</div>`:'')}</td><td class="r tn">${fmt2(p.valorCliente)}</td><td class="r tn"><b>${fmt2(p.comissao)}</b>${p.valorManual?'<div class="sub">valor programado</div>':''}</td><td class="r tn">${fmt2(p.empresa)}</td><td class="r tn">${fmt2(p.corretor)}</td><td>${statusTag(p.status)}${p.pago&&p.dataPago?`<div class="sub tn">em ${fmtD(p.dataPago)}</div>`:''}</td><td class="r"><div class="rowbtns">${p.pago?`<button class="btn sm" data-unpay="${p.venda.id}:${p.idx}">Desfazer</button>`:(p.status==='aguardando'&&p.idx===0)?`<button class="btn sm primary" data-entrada="${p.venda.id}" title="Confirmar que o cliente pagou a entrada" style="white-space:nowrap">Entrada paga</button>`:`${p.idx>0?`<button class="iconbtn" title="Ajustar data prevista" data-setdate="${p.venda.id}:${p.idx}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>`:''}${p.idx>0&&!p.clientePagou?`<button class="btn sm" data-cpay="${p.venda.id}:${p.idx}" title="Confirmar que o cliente pagou esta parcela" style="white-space:nowrap">Cliente pagou</button>`:''}${p.status==='cliente'?`<button class="btn sm ghost" data-adiar="${p.venda.id}:${p.idx}" title="Cliente não pagou: empurrar a previsão" style="white-space:nowrap">Adiar</button>`:''}<button class="btn sm primary" data-pay="${p.venda.id}:${p.idx}">Recebido</button>`}</div></td></tr>`).join('')}</tbody>`;
-  t.querySelectorAll('[data-cpay]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.cpay.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataCliente&&p.dataCliente<=today)?p.dataCliente:today; askDate('Cliente pagou a parcela', sug, d=>setClientePagou(id,Number(i),true,d), {label:'Data em que o cliente pagou',hint:`${p?p.tipo:''} de ${fmt(p?p.valorCliente:0)} · ${esc(s.construtora)}. A comissão de ${fmt2(p?p.comissao:0)} passa a ser prevista para a data de repasse da construtora a partir desse dia. Quando a construtora pagar, clique em "Recebido".`}); }));
+  t.querySelectorAll('[data-cpay]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.cpay.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataCliente&&p.dataCliente<=today)?p.dataCliente:today; askDate('Cliente pagou a parcela', sug, d=>setClientePagou(id,Number(i),true,d), {label:'Data em que o cliente pagou',hint: p&&p.boleto ? `${p.tipo} · boleto da pagadoria (${esc(s.construtora)}). A comissão de ${fmt2(p.comissao)} entra quando a pagadoria liberar, prevista para ${fmtD(p.dataRecebimento)}. Quando cair na conta, clique em "Recebido".` : `${p?p.tipo:''} de ${fmt(p?p.valorCliente:0)} · ${esc(s.construtora)}. A comissão de ${fmt2(p?p.comissao:0)} passa a ser prevista para a data de repasse da construtora a partir desse dia. Quando a construtora pagar, clique em "Recebido".`}); }));
   t.querySelectorAll('[data-adiar]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.adiar.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); askDate('Cliente não pagou · nova previsão', p&&p.dataCliente?addMonths(p.dataCliente,1):today, (d,val)=>setPrevista(id,Number(i),d,val), {future:true,label:'Nova data prevista para o cliente pagar',hint:'A parcela sai de "Cliente não pagou" e volta para o cronograma na nova data. Fica registrado no histórico.',valor:p?p.comissao:0,valorLabel:'Valor previsto da comissão (R$)',valorHint:'Mantenha, salvo se a construtora reprogramou o valor.'}); }));
   t.querySelectorAll('[data-setdate]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.setdate.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); askDate('Ajustar previsão', p&&p.dataCliente||today, (d,val)=>setPrevista(id,Number(i),d,val), {future:true,label:'Data em que o cliente paga a parcela',hint:`O repasse da ${esc(s.construtora)} será calculado a partir dessa data (regra da construtora). As parcelas seguintes seguem +30 dias.`,valor:p?p.comissao:0,valorLabel:'Valor previsto da comissão (R$)',valorHint:'Altere só se a construtora programou um valor diferente (ex.: cronograma do portal VitaVendas / One Bela).'}); }));
   t.querySelectorAll('[data-pay]').forEach(b=>b.addEventListener('click',()=>{ const [id,i]=b.dataset.pay.split(':'); const s=sales.find(x=>x.id===id); const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataRecebimento&&p.dataRecebimento<=today)?p.dataRecebimento:today; askDate('Registrar recebimento', sug, (d,val,ck)=>togglePaid(id,Number(i),true,d,val,ck), {valor:p?p.comissao:0, check:(p&&p.corretor>0&&!p.repassado)?{label:`Repasse de ${fmt2(p.corretor)} ao corretor ${esc(s.corretor)} feito na mesma data`,checked:true}:null}); }));
@@ -1620,7 +1623,7 @@ async function setClientePagou(saleId, idx, pago, data){ if(readOnly){ toast('So
   const sc = schedule(s); const p = sc.list.find(x=>x.idx===idx);
   const cp = {...(s.clientePagou||{})};
   if(pago) cp[idx]={pago:true, data:data||today}; else delete cp[idx];
-  const nd = pago ? repasseDate(data||today, s.construtora) : null;
+  const nd = pago ? (p && p.boleto ? p.dataRecebimento : repasseDate(data||today, s.construtora)) : null;
   const hist = logHist(s, pago?`confirmou que o cliente pagou ${p?p.tipo.toLowerCase():'parcela '+idx} em ${fmtD(data||today)} · comissão ${fmt2(p?p.comissao:0)} prevista para ${fmtD(nd)}`:`desfez a confirmação de pagamento do cliente (${p?p.tipo.toLowerCase():idx})`);
   const patch={clientePagou:cp,historico:hist};
   if(db){ try{ await db.collection('vendas').doc(saleId).update(patch); toast(pago?'Pagamento do cliente confirmado':'Confirmação desfeita'); }catch(e){ toast('Não foi possível atualizar'); } }
@@ -2294,7 +2297,7 @@ const acoesRecebimentos = {
       if(db){ try{ await db.collection('vendas').doc(id).update(patch); toast(msg); }catch(e){ toast('Não foi possível salvar'); } }
       else { const i=sales.findIndex(v=>v.id===id); sales[i]={...s,...patch}; saveLocal(); render(); toast(msg); } })();
   },
-  clientePagou(id, i){ const s=sales.find(x=>x.id===id); if(!s) return; const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataCliente&&p.dataCliente<=today)?p.dataCliente:today; askDate('Cliente pagou a parcela', sug, d=>setClientePagou(id,Number(i),true,d), {label:'Data em que o cliente pagou',hint:`${p?p.tipo:''} de ${fmt(p?p.valorCliente:0)} · ${esc(s.construtora)}. A comissão de ${fmt2(p?p.comissao:0)} passa a ser prevista para a data de repasse da construtora a partir desse dia. Quando a construtora pagar, clique em "Recebido".`}); },
+  clientePagou(id, i){ const s=sales.find(x=>x.id===id); if(!s) return; const p=schedule(s).list.find(x=>x.idx===Number(i)); const sug=(p&&p.dataCliente&&p.dataCliente<=today)?p.dataCliente:today; askDate('Cliente pagou a parcela', sug, d=>setClientePagou(id,Number(i),true,d), {label:'Data em que o cliente pagou',hint: p&&p.boleto ? `${p.tipo} · boleto da pagadoria (${esc(s.construtora)}). A comissão de ${fmt2(p.comissao)} entra quando a pagadoria liberar, prevista para ${fmtD(p.dataRecebimento)}. Quando cair na conta, clique em "Recebido".` : `${p?p.tipo:''} de ${fmt(p?p.valorCliente:0)} · ${esc(s.construtora)}. A comissão de ${fmt2(p?p.comissao:0)} passa a ser prevista para a data de repasse da construtora a partir desse dia. Quando a construtora pagar, clique em "Recebido".`}); },
   entradaPaga(id){ const s=sales.find(x=>x.id===id); if(!s) return; const c0=schedule(s).list[0]; askDate('Cliente pagou a entrada', today, d=>confirmEntrada(id,d), {label:'Data em que o cliente pagou a entrada', hint:`Entrada de ${fmt(s.entrada||0)} · ${esc(s.construtora)}. A comissão de ${fmt2(c0?c0.comissao:0)} passa a ser prevista para ${fmtD(repasseDate(today,s.construtora))} (ajusta conforme a data informada). Depois, quando a construtora pagar, clique em "Recebido".`}); },
   adiar(id, i){ const s=sales.find(x=>x.id===id); if(!s) return; const p=schedule(s).list.find(x=>x.idx===Number(i)); askDate('Cliente não pagou · nova previsão', p&&p.dataCliente?addMonths(p.dataCliente,1):today, (d,val)=>setPrevista(id,Number(i),d,val), {future:true,label:'Nova data prevista para o cliente pagar',hint:'A parcela sai de "Cliente não pagou" e volta para o cronograma na nova data. Fica registrado no histórico.',valor:p?p.comissao:0,valorLabel:'Valor previsto da comissão (R$)',valorHint:'Mantenha, salvo se a construtora reprogramou o valor.'}); },
   ajustarData(id, i){ const s=sales.find(x=>x.id===id); if(!s) return; const p=schedule(s).list.find(x=>x.idx===Number(i)); askDate('Ajustar previsão', p&&p.dataCliente||today, (d,val)=>setPrevista(id,Number(i),d,val), {future:true,label:'Data em que o cliente paga a parcela',hint:`O repasse da ${esc(s.construtora)} será calculado a partir dessa data (regra da construtora). As parcelas seguintes seguem +30 dias.`,valor:p?p.comissao:0,valorLabel:'Valor previsto da comissão (R$)',valorHint:'Altere só se a construtora programou um valor diferente (ex.: cronograma do portal VitaVendas / One Bela).'}); },
