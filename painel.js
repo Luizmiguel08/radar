@@ -52,6 +52,25 @@ function vendasDe(t, a, b){
   return r;
 }
 
+/* ---------- comissão gerada pelas vendas do ano (pela data da venda) ---------- */
+// bruta: a comissão de cada venda. Líquida: o que fica na Fortal (a venda de gestor inteira; nas dos corretores, o que sobra da % de cada um)
+function geradaAno(t, ano){
+  const m = t.motor, A = String(ano);
+  const g = {n: 0, vgv: 0, com: 0, emp: 0, dn: 0, ges: {n: 0, com: 0, por: {}}, cor: {n: 0, com: 0, emp: 0, pcs: []}, mes: Array.from({length: 12}, () => ({n: 0, com: 0, emp: 0, ges: 0}))};
+  for(const s of (t.vendas() || [])){
+    if(!s || s.excluida) continue;
+    const d = String(s.dataVenda || s.dataEntrada || '');
+    if(!d.startsWith(A)) continue;
+    if(!m.isActive(s)){ g.dn++; continue; }
+    const c = Number(m.schedule(s).total) || 0, e = parteEmp(m, s, c), ceo = m.isCeo(s.corretor), x = g.mes[+d.slice(5, 7) - 1];
+    g.n++; g.vgv += Number(s.valorImovel) || 0; g.com += c; g.emp += e;
+    if(ceo){ g.ges.n++; g.ges.com += c; g.ges.por[s.corretor] = (g.ges.por[s.corretor] || 0) + c; }
+    else { g.cor.n++; g.cor.com += c; g.cor.emp += e; const pc = m.pctCorretor ? m.pctCorretor(s) : 50; if(!g.cor.pcs.includes(pc)) g.cor.pcs.push(pc); }
+    if(x){ x.n++; x.com += c; x.emp += e; if(ceo) x.ges += c; }
+  }
+  return g;
+}
+
 /* ---------- lançamentos de todas as vendas fora da lixeira ---------- */
 function lancamentos(t){
   const m = t.motor, out = [];
@@ -110,10 +129,16 @@ function vista(t, hoje){
   }
   return ks.map(k => R[k]);
 }
-// o que entrou pelo Radar no ano, mês a mês (pela data da baixa)
+// o que entrou pelo Radar no ano, mês a mês: pela data da baixa (v, emp) e, à parte, o que está como recebido sem a
+// data da baixa (as vendas da planilha antiga), no mês em que estava previsto (pv, pemp)
 function anoRadar(L, ano){
-  const r = Array.from({length: 12}, () => ({v: 0, emp: 0}));
-  for(const {p} of L){ if(p.pago && p.dataPago && p.dataPago.startsWith(String(ano))){ const i = +p.dataPago.slice(5, 7) - 1; r[i].v += p.comissao; r[i].emp += p.empresa; } }
+  const r = Array.from({length: 12}, () => ({v: 0, emp: 0, pv: 0, pemp: 0})), a = String(ano);
+  for(const {s, p} of L){
+    if(!p.pago) continue;
+    if(p.dataPago){ if(p.dataPago.startsWith(a)){ const i = +p.dataPago.slice(5, 7) - 1; r[i].v += p.comissao; r[i].emp += p.empresa; } continue; }
+    const d = String(p.dataRecebimento || p.dataCliente || s.dataEntrada || s.dataVenda || '');
+    if(d.startsWith(a)){ const i = +d.slice(5, 7) - 1; r[i].pv += p.comissao; r[i].pemp += p.empresa; }
+  }
   return r;
 }
 
@@ -197,7 +222,7 @@ function cascata(M, ano){
 /* ---------- desenho ---------- */
 const CSS_PAINEL = `
 #raResumo.pg{--pg-bg:#070C16;--pg-pn:#0D1524;--pg-pn2:#0A111E;--pg-ln:#1F2B43;--pg-tx:#E8EEF9;--pg-tx2:#B4C0D6;--pg-mut:#8592AC;--pg-sel:#7FA8FF;--pg-selbg:#122039;--pg-hover:#111C30;
-  --pg-verde:#16A34A;--pg-verde-t:#4ADE80;--pg-verm:#F05252;--pg-verm-t:#F87171;--pg-azul:#3B82F6;--pg-lar:#EA580C;--pg-hach:repeating-linear-gradient(135deg,#F05252 0 2px,#3A1418 2px 5px);
+  --pg-verde:#16A34A;--pg-verde-t:#4ADE80;--pg-verm:#F05252;--pg-verm-t:#F87171;--pg-azul:#3B82F6;--pg-teal:#1FA79B;--pg-cinza:#5B6887;--pg-lar:#EA580C;--pg-hach:repeating-linear-gradient(135deg,#F05252 0 2px,#3A1418 2px 5px);--pg-verde-hach:repeating-linear-gradient(135deg,#22C55E 0 2px,#0F3320 2px 5px);
   --pg-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   background:var(--pg-bg);color:var(--pg-tx);border-radius:18px;margin:0 0 22px;padding:0 0 22px;font-family:"Manrope",system-ui,sans-serif;font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums;overflow:hidden;display:flex;flex-direction:column;gap:16px;color-scheme:dark}
 #raResumo.pg > *:not(.pg-faixa){margin:0 22px}
@@ -344,6 +369,24 @@ button.pg-q:hover{background:var(--pg-hover)}
 .pg-cascata .trilho i{display:block;height:16px;border-radius:3px}
 .pg-cascata .val{flex:0 0 140px;text-align:right;font-family:var(--pg-mono);font-weight:700}
 .pg-cascata .neg .val{color:var(--pg-verm-t)}
+.pg-ger2{display:flex;flex-wrap:wrap;gap:16px 48px}
+.pg-ger-n{flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.pg-ger-n .r{color:var(--pg-tx2);font-weight:700}
+.pg-ger-n .v{font-size:34px;font-weight:800;line-height:1.15;letter-spacing:-.01em}
+.pg-ger-n .s{color:var(--pg-mut);font-size:13px}
+.pg-ger-tr{display:flex;gap:2px;height:14px}
+.pg-ger-tr i{display:block;height:14px;min-width:3px;border-radius:3px}
+.pg-ger-de{display:flex;flex-direction:column}
+.pg-ger-de > div{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--pg-ln)}
+.pg-ger-de > div:first-child{border-top:0;padding-top:0}
+.pg-ger-de i{flex:0 0 12px;height:12px;border-radius:3px}
+.pg-ger-de .rot{flex:1 1 auto;min-width:0;font-weight:700}
+.pg-ger-de small{display:block;font-weight:500;font-size:13px;color:var(--pg-mut)}
+.pg-ger-de b{font-family:var(--pg-mono);white-space:nowrap}
+.pg-ger-m .it{flex:1 0 56px;padding:6px 2px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.pg-ger-m .it.hoje .m{color:var(--pg-tx);font-weight:700}
+.pg-ger-m .f{font-family:var(--pg-mono);font-size:12px;color:var(--pg-tx2)}
+@media (max-width:820px){ .pg-ger-n .v{font-size:28px} }
 @media (max-width:820px){
   #raResumo.pg > *:not(.pg-faixa){margin:0 12px}
   #raResumo.pg{border-radius:14px}
@@ -487,11 +530,21 @@ function blocoVista(V){
 }
 
 function blocoAno(t, L, hoje){
-  const ano = +hoje.slice(0, 4), RA = anoRadar(L, ano), maxR = Math.max(1, ...RA.map(x => x.v));
+  const ano = +hoje.slice(0, 4), RA = anoRadar(L, ano), maxR = Math.max(1, ...RA.map(x => x.v + x.pv));
   const tot = RA.reduce((a, x) => a + x.v, 0), totEmp = RA.reduce((a, x) => a + x.emp, 0);
-  const radar = `<section class="pg-pn pg-ano-radar" aria-label="Comissão que entrou pelo Radar em ${ano}"><div class="pg-h"><div><h3>Comissão que entrou em ${ano}, pelo Radar</h3><p>Pela data da baixa de cada recebimento: ${R$(tot)} no ano, ${R$(totEmp)} da Fortal.</p></div>`
-    + `<div class="pg-leg"><span><i style="background:var(--pg-verde)"></i>Entrou</span></div></div>`
-    + `<div class="pg-barras">${RA.map((x, i) => `<button type="button" class="${i === +hoje.slice(5, 7) - 1 ? 'hoje' : ''}" data-mes="${ano}-${String(i + 1).padStart(2, '0')}" data-v="${x.v.toFixed(2)}" aria-label="${esc(`${cap(MESES[i])}: entrou ${R$(x.v)}, ${R$(x.emp)} da Fortal`)}"><span class="pc">${x.v ? curto(x.v).replace('R$ ', '') : '–'}</span><span class="col" aria-hidden="true">${x.v ? `<i style="height:${Math.max(3, Math.round(x.v / maxR * 112))}px;background:var(--pg-verde);border-radius:3px 3px 0 0"></i>` : '<i style="height:2px;background:var(--pg-ln)"></i>'}</span><span class="m">${MES3[i]}</span></button>`).join('')}</div></section>`;
+  const totP = RA.reduce((a, x) => a + x.pv, 0), totPE = RA.reduce((a, x) => a + x.pemp, 0), temP = totP > 0.005;
+  const txtR = temP
+    ? `Pela data da baixa: ${R$(tot)}, ${R$(totEmp)} da Fortal. Listrado: ${R$(totP)} marcados como recebidos sem a data da baixa, contados no mês em que estavam previstos. No ano: ${R$(tot + totP)}, ${R$(totEmp + totPE)} da Fortal.`
+    : `Pela data da baixa de cada recebimento: ${R$(tot)} no ano, ${R$(totEmp)} da Fortal.`;
+  const colR = x => { const t = x.v + x.pv; if(!(t > 0.005)) return '<i style="height:2px;background:var(--pg-ln)"></i>';
+    const H = Math.max(3, Math.round(t / maxR * 112)), temV = x.v > 0.005, temPv = x.pv > 0.005, ambos = temV && temPv;
+    const hp = !temPv ? 0 : ambos ? Math.max(2, Math.round(x.pv / t * H)) : H, hv = !temV ? 0 : ambos ? Math.max(2, H - hp - 2) : H;
+    return (hp ? `<i class="prev" style="height:${hp}px;background:var(--pg-verde-hach);border-radius:3px 3px 0 0"></i>` : '')
+      + (hv ? `<i style="height:${hv}px;background:var(--pg-verde);border-radius:${hp ? '0' : '3px 3px 0 0'}"></i>` : ''); };
+  const ariaR = (i, x) => x.pv > 0.005 ? `${cap(MESES[i])}: entrou ${R$(x.v)} pela data da baixa e ${R$(x.pv)} sem data, pelo mês previsto; ${R$(x.emp + x.pemp)} da Fortal` : `${cap(MESES[i])}: entrou ${R$(x.v)}, ${R$(x.emp)} da Fortal`;
+  const radar = `<section class="pg-pn pg-ano-radar" aria-label="Comissão que entrou pelo Radar em ${ano}"><div class="pg-h"><div><h3>Comissão que entrou em ${ano}, pelo Radar</h3><p>${txtR}</p></div>`
+    + `<div class="pg-leg"><span><i style="background:var(--pg-verde)"></i>Entrou</span>${temP ? '<span><i style="background:var(--pg-verde-hach)"></i>Sem data da baixa, pelo mês previsto</span>' : ''}</div></div>`
+    + `<div class="pg-barras">${RA.map((x, i) => `<button type="button" class="${i === +hoje.slice(5, 7) - 1 ? 'hoje' : ''}" data-mes="${ano}-${String(i + 1).padStart(2, '0')}" data-v="${x.v.toFixed(2)}" data-prev="${x.pv.toFixed(2)}" aria-label="${esc(ariaR(i, x))}"><span class="pc">${x.v + x.pv > 0.005 ? curto(x.v + x.pv).replace('R$ ', '') : '–'}</span><span class="col" aria-hidden="true">${colR(x)}</span><span class="m">${MES3[i]}</span></button>`).join('')}</div></section>`;
   let caixa = '';
   const M = CX.M;
   if(M){
@@ -513,7 +566,37 @@ function blocoAno(t, L, hoje){
   } else if(CX.erro){
     caixa = `<section class="pg-pn"><p style="margin:0;color:var(--pg-mut)">Não foi possível ler o Caixa agora. O que entrou pelo Radar está acima.</p></section>`;
   }
-  return radar + caixa;
+  // comissão gerada pelas vendas do ano: a bruta, a líquida (parte da Fortal), as médias e de onde a líquida vem
+  const G = geradaAno(t, ano), nm = Math.max(1, +hoje.slice(5, 7));
+  const pcd = (a, b, c) => b > 0.005 ? (a / b * 100).toLocaleString('pt-BR', {minimumFractionDigits: c, maximumFractionDigits: c}) + '%' : '–';
+  let gerada;
+  if(!G.n){
+    gerada = `<section class="pg-pn pg-ano-ger" data-bruta="0.00" data-liquida="0.00" data-n="0" aria-label="Comissão gerada em ${ano}"><div class="pg-h"><div><h3>Comissão gerada em ${ano}</h3><p>Ainda não tem venda de ${ano} lançada no Radar.</p></div></div></section>`;
+  } else {
+    const corr = G.com - G.emp, maxG = Math.max(1, ...G.mes.map(x => x.com)), crmN = numeroCrm();
+    const nomes = Object.entries(G.ges.por).sort((a, b) => b[1] - a[1]).map(x => esc(x[0]));
+    const quem = !nomes.length ? 'gestores' : nomes.length === 1 ? nomes[0] : nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1];
+    const pcs = G.cor.pcs.slice().sort((a, b) => b - a).map(p => String(p).replace('.', ',') + '%');
+    const fatia = !pcs.length ? '' : pcs.length === 1 ? `; o corretor fica com ${pcs[0]}` : pcs.length === 2 ? `; o corretor fica com ${pcs[0]} ou ${pcs[1]}, conforme o cadastro` : `; o corretor fica com ${pcs[pcs.length - 1]} a ${pcs[0]}, conforme o cadastro`;
+    const num = (k, rot, v, s) => `<div class="pg-ger-n ${k}"><span class="r">${rot}</span><span class="v">${R$(v)}</span><span class="s">${s}</span></div>`;
+    const seg = (v, cor) => v > 0.005 ? `<i style="flex:${(v / G.com * 100).toFixed(2)} 1 0;background:${cor}"></i>` : '';
+    const lin = (k, cor, rot, sub, v, n) => `<div data-grupo="${k}" data-v="${v.toFixed(2)}" data-n="${n}"><i style="background:${cor}" aria-hidden="true"></i><span class="rot">${rot}<small>${sub}</small></span><b>${R$(v)}</b></div>`;
+    const colG = x => { if(!(x.com > 0.005)) return '<i style="height:2px;background:var(--pg-ln)"></i>';
+      const H = Math.max(3, Math.round(x.com / maxG * 112)), ps = [[x.com - x.emp, 'var(--pg-cinza)'], [x.emp - x.ges, 'var(--pg-teal)'], [x.ges, 'var(--pg-azul)']].filter(p => p[0] > 0.005);
+      const livre = Math.max(ps.length * 2, H - (ps.length - 1) * 2); let resto = livre;
+      return ps.map((p, i) => { const h = i === ps.length - 1 ? Math.max(2, resto) : Math.max(2, Math.round(p[0] / x.com * livre)); resto -= h; return `<i style="height:${h}px;background:${p[1]};border-radius:${i ? '0' : '3px 3px 0 0'}"></i>`; }).join(''); };
+    const mesG = G.mes.map((x, i) => { const rot = `${cap(MESES[i])}: ${pl(x.n, 'venda', 'vendas')}, comissão bruta ${R$(x.com)}, ${R$(x.emp)} da Fortal`;
+      return `<div class="it${i === nm - 1 ? ' hoje' : ''}" data-gmes="${ano}-${String(i + 1).padStart(2, '0')}" data-bruta="${x.com.toFixed(2)}" data-emp="${x.emp.toFixed(2)}" role="img" aria-label="${esc(rot)}" title="${esc(rot)}"><span class="pc">${x.com > 0.005 ? curto(x.com).replace('R$ ', '') : '–'}</span><span class="col" aria-hidden="true">${colG(x)}</span><span class="m">${MES3[i]}</span><span class="f">${x.com > 0.005 ? curto(x.emp).replace('R$ ', '') : '–'}</span></div>`; }).join('');
+    gerada = `<section class="pg-pn pg-ano-ger" data-bruta="${G.com.toFixed(2)}" data-liquida="${G.emp.toFixed(2)}" data-n="${G.n}" aria-label="Comissão gerada em ${ano}">`
+      + `<div class="pg-h"><div><h3>Comissão gerada em ${ano}</h3><p>Pela data da venda, com a comissão de cada venda: ${pl(G.n, 'venda', 'vendas')} e ${R$(G.vgv)} de VGV.${G.dn ? ` ${pl(G.dn, 'distrato fica', 'distratos ficam')} de fora.` : ''}${crmN ? ` ${pl(crmN, 'venda do CRM espera', 'vendas do CRM esperam')} revisão: as novas entram aqui quando forem lançadas.` : ''}</p></div></div>`
+      + `<div class="pg-ger2">${num('bruta', 'Comissão bruta', G.com, `Média de ${R$(G.com / nm)} por mês e de ${R$(G.com / G.n)} por venda. Dá ${pcd(G.com, G.vgv, 2)} do VGV.`)}${num('liq', 'Comissão líquida, a parte da Fortal', G.emp, `Média de ${R$(G.emp / nm)} por mês e de ${R$(G.emp / G.n)} por venda. É ${pcd(G.emp, G.com, 1)} da bruta.`)}</div>`
+      + `<div class="pg-ger-tr" aria-hidden="true">${seg(G.ges.com, 'var(--pg-azul)')}${seg(G.cor.emp, 'var(--pg-teal)')}${seg(corr, 'var(--pg-cinza)')}</div>`
+      + `<div class="pg-ger-de">${lin('gestores', 'var(--pg-azul)', `Vendas de ${quem}`, `${pl(G.ges.n, 'venda', 'vendas')}; a comissão inteira fica na Fortal`, G.ges.com, G.ges.n)}${lin('fortal', 'var(--pg-teal)', 'Parte da Fortal nas vendas dos corretores', `${pl(G.cor.n, 'venda', 'vendas')} que geraram ${R$(G.cor.com)}${fatia}`, G.cor.emp, G.cor.n)}${lin('corretores', 'var(--pg-cinza)', 'Vai para os corretores', `${pcd(corr, G.com, 1)} da bruta`, corr, G.cor.n)}</div>`
+      + `<div class="pg-h"><div><h3>Mês a mês</h3><p>Em cima da barra, a comissão bruta das vendas do mês. Embaixo do mês, a parte da Fortal.</p></div>`
+      + `<div class="pg-leg"><span><i style="background:var(--pg-azul)"></i>Vendas dos gestores</span><span><i style="background:var(--pg-teal)"></i>Parte da Fortal nas dos corretores</span><span><i style="background:var(--pg-cinza)"></i>Vai para os corretores</span></div></div>`
+      + `<div class="pg-barras pg-ger-m">${mesG}</div></section>`;
+  }
+  return gerada + radar + caixa;
 }
 
 function desenhar(){
@@ -573,11 +656,13 @@ function desenhar(){
     const sem = L.filter(x => !x.p.pago && !['atrasado', 'cliente', 'aguardando'].includes(x.p.status) && x.p.dataRecebimento && x.p.dataRecebimento >= hoje && x.p.dataRecebimento <= dom);
     const semV = sem.reduce((a, x) => a + x.p.comissao, 0);
     const V = M.atual ? vendasDe(t, `${M.k}-01`, hoje) : null;
+    const GA = M.atual ? geradaAno(t, +hoje.slice(0, 4)) : null;
+    const anoQ = GA && GA.n ? `<button type="button" class="pg-q pg-q-ano" data-per="ano" data-bruta="${GA.com.toFixed(2)}" data-liquida="${GA.emp.toFixed(2)}"><span class="k">Comissão bruta gerada em ${hoje.slice(0, 4)}</span><span class="v">${R$(GA.com)}</span><span class="d">Líquida, da Fortal: ${R$(GA.emp)} · ver o ano</span></button>` : '';
     const quotes = M.atual ? `<div class="pg-quotes"><button type="button" class="pg-q" data-ir="semana"><span class="k">Esta semana, até ${dm(dom)}</span><span class="v">${curto(semV)}</span><span class="d">${sem.length ? pl(sem.length, 'lançamento previsto', 'lançamentos previstos') : 'nada previsto até lá'}</span></button>`
-      + `<div class="pg-q"><span class="k">Vendas de ${M.nome} até hoje</span><span class="v">${pl(V.n, 'venda', 'vendas')}</span><span class="d">VGV ${curto(V.vgv)} · comissão ${curto(V.com)} · ${curto(V.emp)} da Fortal</span></div></div>` : '';
+      + `<div class="pg-q"><span class="k">Vendas de ${M.nome} até hoje</span><span class="v">${pl(V.n, 'venda', 'vendas')}</span><span class="d">VGV ${curto(V.vgv)} · comissão ${curto(V.com)} · ${curto(V.emp)} da Fortal</span></div>${anoQ}</div>` : '';
     corpo = topo + acoes(L, hoje) + `<div class="pg-cards">${big}${cotas}</div>` + quotes + graficoMes(M, D, hoje) + lista(t, M, D, hoje, A);
   } else {
-    corpo = `<div class="pg-topo"><div><h2>Ano de ${hoje.slice(0, 4)}</h2><p>O acumulado do ano: o que entrou pelo Radar e, pelo extrato, para onde foi o dinheiro.</p></div>${per}</div>` + acoes(L, hoje) + blocoAno(t, L, hoje);
+    corpo = `<div class="pg-topo"><div><h2>Ano de ${hoje.slice(0, 4)}</h2><p>O acumulado do ano: a comissão que as vendas geraram, o que já entrou pelo Radar e, pelo extrato, para onde foi o dinheiro.</p></div>${per}</div>` + acoes(L, hoje) + blocoAno(t, L, hoje);
   }
   // sempre: quem está atrasando, quanto cada uma costuma levar e à vista ou parcelada
   const PZ = prazos(t), m = t.motor;
