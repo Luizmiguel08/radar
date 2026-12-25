@@ -19,30 +19,30 @@ const telas = () => window.RadarTelas || null;
 const CSS_LUCRO = `
 .ra-lucro{margin-bottom:18px}
 .ra-lucro .card-head{align-items:center;margin-bottom:12px}
-.ra-seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;flex:none}
-.ra-seg button{border:0;background:none;color:var(--ink-2);font-weight:700;font-size:12.5px;padding:0 12px;border-radius:8px;min-height:32px;white-space:nowrap}
-.ra-seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(11,42,111,.16)}
+.ra-seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--line);border-radius:4px;padding:3px;gap:2px;flex:none}
+.ra-seg button{border:0;background:none;color:var(--ink-2);font-weight:600;font-size:12.5px;padding:0 12px;border-radius:4px;min-height:32px;white-space:nowrap}
+.ra-seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:none}
 .ra-seg button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
 .ra-lucro .kpi-strip{margin:0 0 14px}
-.ra-dest{font-size:13px;color:var(--ink-2);background:var(--blue-tint);border:1px solid var(--blue-soft);border-radius:10px;padding:9px 12px;margin-bottom:14px;line-height:1.5}
+.ra-dest{font-size:13px;color:var(--ink-2);background:var(--blue-tint);border:1px solid var(--blue-soft);border-radius:4px;padding:9px 12px;margin-bottom:14px;line-height:1.5}
 .ra-dest b{color:var(--ink)}
 .ra-lb-leg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);margin:0 0 10px}
 .ra-lb-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .ra-lb-leg .ra-cor-c{background:var(--chart-2);opacity:.5}
 .ra-lbs{display:flex;flex-direction:column;gap:9px;margin-bottom:16px}
 .ra-lb{display:grid;grid-template-columns:minmax(130px,210px) minmax(0,1fr) minmax(170px,auto);gap:12px;align-items:center}
-.ra-lb-nome{font-weight:700;font-size:13px;color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ra-lb-nome small{display:block;font-weight:600;font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.ra-lb-nome{font-weight:600;font-size:13px;color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ra-lb-nome small{display:block;font-weight:600;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
 .ra-lb-trilho{display:flex;height:22px;border-radius:6px;overflow:hidden;background:var(--surface-2);min-width:0}
 .ra-lb-trilho i{display:block;height:100%;flex:none}
 .ra-lb-trilho .emp{background:var(--chart-1)}
 .ra-lb-trilho .cor{background:var(--chart-2);opacity:.5}
 .ra-lb-val{font-size:13px;color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
-.ra-lb-val b{color:var(--ink);font-weight:800}
+.ra-lb-val b{color:var(--ink);font-weight:600}
 .ra-lb.topo .ra-lb-nome{color:var(--blue-ink)}
 .ra-lucro table .r{font-variant-numeric:tabular-nums}
 .ra-lucro td .sub{margin-left:4px}
-.ra-lucro tfoot td{font-weight:800;border-top:1px solid var(--line-strong);border-bottom:0}
+.ra-lucro tfoot td{font-weight:600;border-top:1px solid var(--line-strong);border-bottom:0}
 .ra-lucro .ra-lucro-nota{font-size:12px;color:var(--muted);margin-top:10px;line-height:1.5;text-align:left}
 body.broker #raLucro{display:none!important}
 @media (min-width:821px){ .ra-lucro .kpi-strip .ra-nw{white-space:nowrap} }
@@ -159,8 +159,8 @@ const CSS_OP = `
 .ra-op-topo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 28px;margin-bottom:16px}
 .ra-op-topo.so1{grid-template-columns:minmax(0,1fr)}
 .ra-op-num{display:flex;flex-direction:column;gap:2px;min-width:0}
-.ra-op-num .rot{font-size:12.5px;font-weight:700;color:var(--muted)}
-.ra-op-num .pct{font-family:"Sora","Manrope",system-ui,sans-serif;font-size:32px;font-weight:700;color:var(--ink);line-height:1.15;font-variant-numeric:tabular-nums}
+.ra-op-num .rot{font-size:12.5px;font-weight:600;color:var(--muted)}
+.ra-op-num .pct{font-family:var(--letra-t);font-size:36px;color:var(--ink);line-height:1.15;font-variant-numeric:tabular-nums}
 .ra-op-num .pct.neg{color:var(--crit)}
 .ra-op-num .sub{font-size:12.5px;color:var(--ink-2);line-height:1.45}
 .ra-op-barra{margin:0 0 14px}
@@ -173,20 +173,22 @@ const CSS_OP = `
 .ra-op .res{background:var(--chart-1)}
 .ra-op-leg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--ink-2);margin-top:7px;font-variant-numeric:tabular-nums}
 .ra-op-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
-.ra-op-leg .neg{color:var(--crit);font-weight:700}
+.ra-op-leg .neg{color:var(--crit);font-weight:600}
 .ra-op-baixo{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:18px 28px;margin-top:6px}
-.ra-op-baixo h3{font-size:13px;font-weight:700;color:var(--ink);margin:0 0 10px}
+.ra-op-baixo h3{font-size:13px;font-weight:600;color:var(--ink);margin:0 0 10px}
 .ra-op-cols{display:flex;align-items:flex-start;gap:6px;overflow-x:auto;padding-bottom:2px}
 .ra-op-col{flex:1 1 0;min-width:30px;display:flex;flex-direction:column;align-items:center;gap:3px}
-.ra-op-col .v{font-size:11px;font-weight:700;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ra-op-col .v{font-size:12px;font-weight:600;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ra-op-col .v i{font-style:normal}
+.ra-op .so-cel{display:none}
 .ra-op-col .v.neg{color:var(--crit)}
 .ra-op-col .pos{width:100%;display:flex;align-items:flex-end;justify-content:center;border-bottom:1px solid var(--line-strong)}
 .ra-op-col .negz{width:100%;display:flex;align-items:flex-start;justify-content:center}
 .ra-op-col .pos i,.ra-op-col .negz i{display:block;width:70%;max-width:26px;border-radius:4px 4px 0 0;background:var(--chart-1);opacity:.4}
 .ra-op-col .negz i{border-radius:0 0 4px 4px;background:var(--crit)}
 .ra-op-col.sel .pos i,.ra-op-col.sel .negz i{opacity:1}
-.ra-op-col .m{font-size:11px;color:var(--muted)}
-.ra-op-col.sel .m{color:var(--ink);font-weight:800}
+.ra-op-col .m{font-size:12px;color:var(--muted)}
+.ra-op-col.sel .m{color:var(--ink);font-weight:600}
 .ra-op-cus{display:grid;grid-template-columns:minmax(0,1fr) auto 52px;gap:8px;align-items:baseline;font-size:13px;padding:6px 0;border-bottom:1px solid var(--line)}
 .ra-op-cus:last-child{border-bottom:0}
 .ra-op-cus span{color:var(--ink-2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -202,7 +204,8 @@ body.broker #raOperacao{display:none!important}
   .ra-op-barra .rot{flex-direction:column;gap:2px}
   .ra-op-cols{gap:2px}
   .ra-op-col{min-width:20px}
-  .ra-op-col .v{font-size:10px}
+  .ra-op-col .v i{display:none}
+  .ra-op .so-cel{display:inline}
 }
 `;
 const estiloOp = document.createElement('style'); estiloOp.textContent = CSS_OP; document.head.appendChild(estiloOp);
@@ -277,9 +280,9 @@ function pintarOperacao(el, t, ano, mes){
   // mês a mês: a margem operacional de cada mês com extrato
   const cols = meses.map(k => { const c = contasOp(R, k); return {k, c, m: c && c.receita > 0 ? c.resultado / c.receita : null}; });
   const H = 72, minNeg = Math.min(0, ...cols.map(x => x.m == null ? 0 : x.m)), hNeg = Math.round(Math.min(1, -minNeg) * H);
-  const grafico = `<div><h3>Margem operacional mês a mês · ${ano}</h3><div class="ra-op-cols">` + cols.map(x => {
+  const grafico = `<div><h3>Margem operacional mês a mês, ${ano}<span class="so-cel">, em %</span></h3><div class="ra-op-cols">` + cols.map(x => {
     const v = x.m, pos = v != null && v > 0 ? Math.round(Math.min(v, 1) * H) : 0, neg = v != null && v < 0 ? Math.round(Math.min(-v, 1) * H) : 0;
-    const lbl = v == null ? '–' : Math.round(v * 100) + '%';
+    const lbl = v == null ? '–' : Math.round(v * 100) + '<i>%</i>';
     const tit = `${MESES_L[x.k]}: ${v == null ? 'nenhuma comissão entrou' : `${pctL(x.c.resultado, x.c.receita)} (${fmt(x.c.resultado)} sobre ${fmt(x.c.receita)})`}`;
     return `<div class="ra-op-col${x.k === j ? ' sel' : ''}" title="${esc(tit)}"><span class="v${v != null && v < 0 ? ' neg' : ''}">${lbl}</span>`
       + `<div class="pos" style="height:${H}px"><i style="height:${pos}px"></i></div>${hNeg ? `<div class="negz" style="height:${hNeg}px"><i style="height:${neg}px"></i></div>` : ''}`

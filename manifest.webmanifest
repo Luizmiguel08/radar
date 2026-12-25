@@ -6,8 +6,8 @@
  "scope": "./",
  "display": "standalone",
  "orientation": "any",
- "background_color": "#F3F6FB",
- "theme_color": "#0B2A6F",
+ "background_color": "#0B1326",
+ "theme_color": "#0A1122",
  "lang": "pt-BR",
  "description": "Comissões, recebimentos, cobranças e repasses da Fortal, atualizados em tempo real.",
  "icons": [

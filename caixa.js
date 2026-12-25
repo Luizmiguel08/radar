@@ -388,7 +388,7 @@ const CSS = `
 #sec-caixa .cx-tab th,#sec-caixa .cx-tab td{padding:8px 7px}
 #sec-caixa .cx-tab th:first-child,#sec-caixa .cx-tab td:first-child{position:sticky;left:0;background:var(--surface);z-index:1;min-width:250px;white-space:nowrap}
 #sec-caixa .cx-tab td{white-space:nowrap}
-#sec-caixa .cx-tab tr.cx-soma td{font-weight:800;background:var(--surface-2)}
+#sec-caixa .cx-tab tr.cx-soma td{font-weight:600;background:var(--surface-2)}
 #sec-caixa .cx-tab tr[data-cx-linha]{cursor:pointer}
 #sec-caixa .cx-tab tr[data-cx-linha]:hover td{background:var(--blue-tint)}
 #sec-caixa .cx-tab tr[data-cx-linha] td:first-child{padding-left:18px}
@@ -401,7 +401,7 @@ const CSS = `
 #sec-caixa .cx-mais{display:flex;margin:12px auto 0}
 #sec-caixa .cx-resumo{font-size:12.5px;color:var(--muted);margin:0 0 4px}
 #sec-caixa .cx-arquivo{cursor:pointer}
-#sec-caixa .cx-prev{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;align-items:flex-start;font-size:13px}
+#sec-caixa .cx-prev{border:1px solid var(--line);border-radius:4px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;align-items:flex-start;font-size:13px}
 #sec-caixa .cx-prev ul{margin:0;padding-left:18px;font-size:12.5px;color:var(--crit)}
 #sec-caixa .cx-hist{margin-top:14px}
 #sec-caixa .cx-hist h3{font-size:13px;margin:0 0 2px}
@@ -411,8 +411,8 @@ const CSS = `
 #sec-caixa .cx-lista .cobrow:first-child{border-top:0}
 #sec-caixa .cx-lista .iconbtn{flex:none}
 #sec-caixa .cx-ver{margin-top:6px}
-.cx-campo{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:700;color:var(--ink-2);margin-top:12px}
-.cx-campo select,.cx-campo input{border:1px solid var(--line-strong);border-radius:9px;padding:9px 11px;background:var(--surface);color:var(--ink);font:inherit;font-size:14px;min-height:42px}
+.cx-campo{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;color:var(--ink-2);margin-top:12px}
+.cx-campo select,.cx-campo input{border:1px solid var(--line-strong);border-radius:4px;padding:9px 11px;background:var(--surface);color:var(--ink);font:inherit;font-size:14px;min-height:42px}
 .cx-escopo{border:0;padding:0;margin:14px 0 0;display:flex;flex-direction:column;gap:10px}
 .cx-escopo label{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--ink);line-height:1.4}
 .cx-escopo input{margin-top:3px}
