@@ -8,7 +8,7 @@
 const CFG = {
   url: 'https://rhgdztlhlqyhbbmioarm.supabase.co',
   chave: 'sb_publishable_ceb29zcFJiWznxyJ10k-tg_orA-Ht2d',
-  versao: '202612250240',
+  versao: '202612252035',
   intervalo: 20000,          // atualização com o app aberto
   completaCada: 15 * 60000   // recarga completa de tempos em tempos
 };
@@ -145,7 +145,8 @@ function irParaHash(){
     if(nivel() === 'admin') abrirCrm();
     return;
   }
-  const alvo = TELAS[(location.hash || '').slice(1)];
+  let alvo = TELAS[(location.hash || '').slice(1)];
+  if((alvo === 'cobrancas' || alvo === 'installments') && nivel() !== 'corretor' && window.RadarReceber) alvo = 'receber';
   if(!alvo || !est.carregado) return;
   const b = document.querySelector('#nav [data-v="' + alvo + '"], #subnav [data-v="' + alvo + '"]');
   if(b) b.click(); else if(window.RadarTelas && window.RadarTelas.ir) window.RadarTelas.ir(alvo); else return;
@@ -874,7 +875,7 @@ function notaDoFormulario(item, d){
   const av = [];
   if(!d.corretor) av.push(`O corretor ${esc((v.corretor && v.corretor.nome) || '')} não está na lista do Radar: escolha quem leva a comissão.`);
   if(d.pct === '') av.push(`${esc(projetoCrm(v) || 'O projeto')} ainda não está nas construtoras do Radar: informe a comissão (%) da construtora.`);
-  if(v.semParcelas) av.push('No CRM a venda está sem parcelas mensais: se a entrada quita a comissão, marque "Comissão recebida integralmente na entrada".');
+  if(v.semParcelas) av.push('No CRM a venda está sem parcelas mensais: confira o campo "Como a comissão chega".');
   if(!v.entradaEm && !v.semParcelas && !v.parcelas) av.push('Venda registrada antes da condição de pagamento obrigatória: confira entrada e parcelas com o corretor.');
   return `<div class="ra-crm-nota"><b>Veio do CRM</b> · registrada por ${esc((v.registradaPor && v.registradaPor.nome) || 'corretor')} em ${esc(quandoSP(v.registradaEm))}`
     + ` · no CRM: ${esc((v.corretor && v.corretor.nome) || '?')}, ${esc(projetoCrm(v) || '?')}${v.unidade ? ' un. ' + esc(v.unidade) : ''}`
@@ -921,6 +922,7 @@ function linhasDaVenda(v){
     + (v.observacao ? `<div class="ra-cv-l">Obs.: ${esc(v.observacao)}</div>` : '');
 }
 function cardPendente(item){
+  ligarLancar();
   const v = item.dados || {};
   const nomeCrm = (v.corretor && v.corretor.nome) || '';
   const noRadar = acharCorretor(nomeCrm);
@@ -936,8 +938,9 @@ function cardPendente(item){
   else if(provavel) avisos.push(`<div class="ra-cv-alerta info">Parece já estar no Radar: <b>${esc(provavel.cliente)}</b> · ${esc(provavel.construtora || '')}${provavel.unidade ? ' un. ' + esc(provavel.unidade) : ''}.</div>`);
   const botoes = ja
     ? `<button class="ra-btn" type="button" data-acao="concluir" data-id="${esc(item.crmId)}">Concluir aprovação</button>`
-    : `<button class="ra-btn" type="button" data-acao="lancar" data-id="${esc(item.crmId)}">Revisar e lançar</button>`
+    : `<button class="ra-btn" type="button" data-acao="lancar" data-id="${esc(item.crmId)}">${window.RadarLancar ? 'Conferir e lançar' : 'Revisar e lançar'}</button>`
       + `<button class="ra-btn sec" type="button" data-acao="ja" data-id="${esc(item.crmId)}">Já está no Radar</button>`;
+  if(window.RadarLancar) return RadarLancar.card(item, avisos.join(''), `${botoes}<button class="ra-btn leve" type="button" data-acao="recusar" data-id="${esc(item.crmId)}">Recusar</button>`);
   return `<article class="ra-cv" data-crm="${esc(item.crmId)}">
     <div class="ra-cv-topo"><div class="ra-cv-cli">${esc(clienteCrm(v) || 'Cliente sem nome')}</div><div class="ra-cv-valor">${v.valorCents ? brl(v.valorCents) : ''}</div></div>
     ${linhasDaVenda(v)}
@@ -994,8 +997,9 @@ function htmlCrm(){
   const mud = f.itens.filter(i => i.status === 'aprovada' && i.mudouDepois);
   const hist = f.itens.filter(i => !(i.status === 'pendente' || (i.status === 'aprovada' && i.mudouDepois)))
     .sort((a, b) => String(b.revisadoEm || b.atualizadoEm).localeCompare(String(a.revisadoEm || a.atualizadoEm)));
-  return `<section class="ra-sec">${htmlLigacao(f)}
-      <h3>Para revisar${pend.length ? `<span class="ra-cont">${pend.length}</span>` : ''}</h3>
+  ligarLancar();
+  return `<section class="ra-sec">${htmlLigacao(f)}${window.RadarLancar ? RadarLancar.contra(f.itens) : ''}
+      <h3>${window.RadarLancar ? 'Para lançar' : 'Para revisar'}${pend.length ? `<span class="ra-cont">${pend.length}</span>` : ''}</h3>
       ${pend.length ? pend.map(cardPendente).join('') : '<p>Nenhuma venda do CRM esperando revisão.</p>'}
     </section>
     ${mud.length ? `<section class="ra-sec"><h3>Mudaram no CRM depois de lançadas<span class="ra-cont">${mud.length}</span></h3><p>O corretor ou o gestor corrigiu a venda no CRM. Confira se o Radar precisa do mesmo ajuste.</p>${mud.map(cardMudou).join('')}</section>` : ''}
@@ -1058,7 +1062,7 @@ async function carregarFila(){
       crm.fila = r; crm.erro = '';
       crm.n = r.itens.filter(i => i.status === 'pendente' || (i.status === 'aprovada' && i.mudouDepois)).length; crm.visto = crm.n;
     }catch(e){ crm.erro = e && e.rede ? 'Sem internet para carregar as vendas do CRM.' : 'Não deu para carregar as vendas do CRM agora.'; }
-    finally{ pintarCrm(); }
+    finally{ pintarCrm(); window.dispatchEvent(new Event('radar-crm')); }
     return crm.fila;
   })();
   try{ return await crm.carregando; }finally{ crm.carregando = null; }
@@ -1074,9 +1078,19 @@ async function aprovarCrm(item, vendaId, mapa){
   }
   await carregarFila();
 }
+// o que a folha de lançamento (lancar.js) usa daqui: a fila, os nomes do Radar, a aprovação e o formulário de sempre
+function ligarLancar(){
+  if(!window.RadarLancar || ligarLancar.feito) return; ligarLancar.feito = true;
+  RadarLancar.ligar({fila: () => crm.fila, corretor: acharCorretor, parecido: p => { const c = acharConstrutora(p); return c ? c.nome : ''; }, aprovar: aprovarCrm, noFormulario: (item, dados) => noFormulario(item, dados),
+    parecida: item => { const c = jaLancadaNoRadar(item) ? [] : candidatos(item); return c.length && c[0].p >= 55 ? c[0].x : null; }});
+}
 function lancarCrm(item){
+  ligarLancar();
+  if(window.RadarLancar && RadarLancar.abrir(item)) return;
+  noFormulario(item, dadosDoFormulario(item));
+}
+function noFormulario(item, d){
   const t = telas(); if(!t) return;
-  const d = dadosDoFormulario(item);
   const v = item.dados || {};
   fecharCrm();
   t.abrirVenda(null, {
@@ -1202,6 +1216,7 @@ function abrirCrm(){
   document.addEventListener('keydown', teclaCrm);
   f.addEventListener('click', e => {
     if(e.target === f){ fecharCrm(); return; }
+    const pe = e.target.closest('[data-pedido]'); if(pe){ RadarLancar.pedido(pe.dataset.pedido); return; }
     const b = e.target.closest('[data-acao]'); if(b) acaoCrm(b.dataset.acao, b.dataset.id, b);
   });
   $('raCrmFechar').addEventListener('click', () => { fecharCrm(); const b = $('raCrm'); if(b) b.focus(); });
@@ -1236,7 +1251,9 @@ window.RadarApp = {
   nivel,
   atualizar: () => atualizar(true),
   abrirPainel,
-  abrirCrm
+  abrirCrm,
+  // a fila do CRM como está na memória (para o Início somar o que falta lançar)
+  crm: () => crm.fila
 };
 function alerta(t){ const el = $('toast'); if(!el) return; el.textContent = t; el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 3200); }
 

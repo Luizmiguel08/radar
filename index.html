@@ -625,6 +625,9 @@ body.broker .broker-bar{display:flex}
       </div>
     </section>
 
+    <!-- RECEBER E COBRAR, por cliente (receber.js) -->
+    <section class="section" id="sec-receber"></section>
+
     <!-- CAIXA (só sócios) -->
     <section class="section" id="sec-caixa"></section>
 
@@ -656,7 +659,7 @@ body.broker .broker-bar{display:flex}
           </div>
         </div>
         <div class="card">
-          <div class="card-head"><div><h2>Construtoras</h2><p>Percentual padrão de comissão e como cada uma paga · o percentual pode ser alterado venda a venda</p></div></div>
+          <div class="card-head"><div><h2>Construtoras</h2><p>A ficha de cada uma: o % dela, como a comissão chega e quem paga. A venda nova já nasce com isso, e dá para mudar venda a venda.</p></div></div>
           <div class="tscroll"><table id="tblCfgBuilders"></table></div>
           <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
             <input id="cfgBuilderName" placeholder="Construtora" style="flex:1;min-width:140px;border:1px solid var(--line-strong);border-radius:4px;padding:8px 10px;background:var(--surface);color:var(--ink)">
@@ -677,8 +680,12 @@ body.broker .broker-bar{display:flex}
         <div class="card-head"><div><h2>Como o cálculo funciona</h2></div></div>
         <div style="font-size:13.5px;color:var(--ink-2);max-width:68ch;line-height:1.65">
           <p><b>Comissão total</b> = valor do imóvel × % da construtora (JRA 5%, demais 4%, salvo exceção informada na venda).</p>
-          <p><b>Entrada</b>: metade do que o cliente paga de entrada vem como comissão, limitado ao total. Entrada de 10% já quita a comissão inteira; entrada menor deixa saldo.</p>
-          <p><b>Saldo parcelado</b>: de cada parcela mensal do cliente, metade vai para a construtora e metade vem como comissão, até bater o total. A última parcela vem ajustada.</p>
+          <p><b>Como a comissão chega</b> fica gravado em cada venda e vem da ficha da construtora. São quatro jeitos.</p>
+          <p><b>Acompanha o cliente</b> (JRA): metade do que ele paga de entrada e metade de cada parcela viram comissão, até bater o total. A última parcela vem ajustada.</p>
+          <p><b>De uma vez</b>: a comissão inteira depois que o cliente paga a entrada. Se cair um valor diferente, vale o que caiu.</p>
+          <p><b>Parcelada, com cronograma</b>: a pagadoria ou a construtora manda as datas e os valores. Enquanto não manda, a comissão fica em aberto, sem data.</p>
+          <p><b>No financiamento</b>: em aberto, sem data, até o banco liberar.</p>
+          <p>Vendas de antes de 25/12/2026 seguem no cálculo que já tinham: metade da entrada e metade das parcelas, ou o cronograma lançado nelas.</p>
           <p><b>Divisão</b>: cada corretor fica com o seu % da comissão (50% por padrão; em Ajustes › Corretores, botão "% do corretor"). Vendas dos CEOs ficam 100% com a empresa.</p>
           <p><b>Data de recebimento</b>: cada construtora tem o seu prazo em Ajustes › Construtoras, "Como paga": até N dias depois que o cliente paga (padrão 7), um dia fixo do mês, o cronograma de cada venda ou o repasse do financiamento (sem data). Passou do prazo sem baixa, o lançamento fica atrasado.</p>
           <p><b>Parcelas seguintes</b>: se a venda tem a data da 1ª parcela do cliente, as demais caem no mesmo dia dos meses seguintes (data do contrato). Sem essa data, a próxima é prevista 30 dias após o último recebimento real, ajustada à regra da construtora, e cada baixa recalcula as próximas.</p>
@@ -694,12 +701,16 @@ body.broker .broker-bar{display:flex}
 <div class="toast" id="toast"></div>
 
 <script src="predios.js?v=54673f9a5e"></script>
-<script src="radar-app.js?v=9321802b08"></script>
+<script src="regras.js?v=2db06f4389"></script>
+<script src="radar-app.js?v=b1988ddcd7"></script>
 <script src="caixa.js?v=fcb049a897"></script>
 <script src="lucro.js?v=f7eaefbe2a"></script>
 <script src="painel.js?v=c42a5f4371"></script>
-<script src="inicio.js?v=4ad9494d7f"></script>
-<script src="cronograma.js?v=3155da0a42"></script>
+<script src="inicio.js?v=3b55f82903"></script>
+<script src="cronograma.js?v=2f9a6e87d2"></script>
+<script src="planilha.js?v=dd33d7849e"></script>
+<script src="receber.js?v=f4ec9273c3"></script>
+<script src="lancar.js?v=0730dec300"></script>
 <script>
 (function(){
 'use strict';
@@ -769,7 +780,7 @@ const isActive = s => s.statusContrato!=='distrato';
 const nUnits = s => { if(s.qtdUnidades!==null && s.qtdUnidades!==undefined && s.qtdUnidades!=='' && !isNaN(Number(s.qtdUnidades))) return Number(s.qtdUnidades); const parts=String(s.unidade||'').split(/\s*(?:,|;|\be\b|\s-\s|\/)\s*/).filter(p=>p.trim()); return Math.max(1,parts.length); };
 const countUnits = arr => arr.reduce((a,s)=>a+nUnits(s),0);
 function schedule(s){
-  const total = (s.comissaoManual!=null && s.comissaoManual!=='' && !isNaN(Number(s.comissaoManual))) ? Number(s.comissaoManual) : (Number(s.valorImovel)||0) * (Number(s.pct)||0) / 100;
+  let total = (s.comissaoManual!=null && s.comissaoManual!=='' && !isNaN(Number(s.comissaoManual))) ? Number(s.comissaoManual) : (Number(s.valorImovel)||0) * (Number(s.pct)||0) / 100;
   const list = [];
   const ceo = isCeo(s.corretor);
   const distrato = !isActive(s);
@@ -807,6 +818,23 @@ function schedule(s){
     prog.forEach((x,k)=>{ const c = realV(k)!=null ? realV(k) : Number(x.valor); list.push({idx:k, tipo: comEntrada ? (k===0 ? 'Entrada' : `Parcela ${k}`) : `Parcela ${k+1}`, dataCliente: boleto ? String(x.data) : (s.dataEntrada||''), valorCliente: k===0 && !boleto ? entrada : 0, comissao:c, dataRecebimento:String(x.data), programado:true, boleto, semEntrada:!comEntrada, ...split(c)}); });
     rest = total - list.reduce((a,p)=>a+p.comissao,0);
   }
+  // jeito de receber gravado na venda. De uma vez: a comissão inteira depois da entrada, e o que cair é a comissão. Com cronograma ou no
+  // financiamento, enquanto o cronograma não chega, o que falta fica numa linha só, sem data: nunca vira parcela inventada
+  const jeito = prog.length ? '' : String(s.jeito||'');
+  if(jeito==='vista'){
+    if(realV(0)!=null) total = realV(0);
+    list.length = 0; rest = 0;
+    list.push({idx:0, tipo:'Entrada', dataCliente:s.dataEntrada||'', valorCliente:entrada, comissao:total, dataRecebimento:hasDate?repasseDate(s.dataEntrada,s.construtora):'', ...split(total)});
+  } else if(jeito==='cronograma' || jeito==='financiamento'){
+    list.length = 0; rest = total;
+    for(let k=0; k<600; k++){
+      const caiu = !!(recV[k] && recV[k].pago), c = realV(k)!=null ? realV(k) : rest;
+      list.push({idx:k, tipo: caiu ? `Parcela ${k+1}` : jeito==='financiamento' ? 'Financiamento' : 'A definir', dataCliente:s.dataEntrada||'', valorCliente: k===0 ? entrada : 0, comissao:c, dataRecebimento:'', semEntrada:true, aDefinir:!caiu, ...split(c)});
+      rest -= c;
+      if(!caiu || rest<=0.005) break;
+    }
+    rest = 0;
+  }
   const rec = s.recebimentos||{};
   if(distrato){ // contrato cancelado: só o que já foi recebido permanece (comissão não é devolvida)
     const kept = list.filter(p=>rec[p.idx]&&rec[p.idx].pago);
@@ -825,7 +853,7 @@ function schedule(s){
     else if(hasDate){ anchor = list[0].dataCliente; }
     let first = true; const manual = s.datasPrevistas||{}; const cpg = s.clientePagou||{};
     list.forEach(p=>{
-      if(p.idx===0 || p.programado || (rec[p.idx]&&rec[p.idx].pago)) return;
+      if(p.idx===0 || p.programado || p.aDefinir || (rec[p.idx]&&rec[p.idx].pago)) return;
       let dc;
       if(cpg[p.idx]&&cpg[p.idx].pago&&cpg[p.idx].data){ dc = cpg[p.idx].data; p.estimada=false; p.confirmada=true; } // cliente confirmou o pagamento nesta data
       else if(manual[p.idx]){ dc = manual[p.idx]; p.estimada=false; p.manual=true; }
@@ -842,7 +870,7 @@ function schedule(s){
     const r = rec[p.idx];
     p.pago = !!(r && r.pago);
     const cpi = cpAll[p.idx];
-    const pelaEntrada = !p.boleto && (p.idx===0 || p.programado);
+    const pelaEntrada = !p.boleto && (p.idx===0 || p.programado || p.aDefinir);
     p.clientePagou = pelaEntrada ? s.entradaPaga!==false : !!(cpi && cpi.pago);
     p.dataClientePagou = pelaEntrada ? (s.entradaPaga!==false ? (s.dataEntrada||null) : null) : (cpi && cpi.data || null);
     p.dataPago = r && r.dataPago || null;
@@ -881,7 +909,7 @@ async function writeLog(e){ const entry={...e, ts:nowLocal().replace(' ','T'), q
   if(db){ try{ await db.collection('logs').add(entry); }catch(err){} }
   else { logs.push({id:'l'+Date.now()+Math.random().toString(36).slice(2,6),...entry}); saveLocal(); }
 }
-const FIELD_LABEL={cliente:'cliente',corretor:'corretor',construtora:'construtora',valorImovel:'valor do imóvel',pct:'% comissão',entrada:'entrada',dataEntrada:'data da entrada',dataVenda:'data da venda',parcela:'parcela mensal',dataPrimeiraParcela:'1ª parcela',unidade:'unidade',qtdUnidades:'qtd. unidades',comissaoManual:'comissão negociada',statusContrato:'situação',formaPagamento:'forma de pagamento',integral:'comissão integral',entradaPaga:'entrada paga',obs:'observação'};
+const FIELD_LABEL={cliente:'cliente',corretor:'corretor',construtora:'construtora',valorImovel:'valor do imóvel',pct:'% comissão',entrada:'entrada',dataEntrada:'data da entrada',dataVenda:'data da venda',parcela:'parcela mensal',dataPrimeiraParcela:'1ª parcela',unidade:'unidade',qtdUnidades:'qtd. unidades',comissaoManual:'comissão negociada',statusContrato:'situação',formaPagamento:'forma de pagamento',integral:'comissão integral',jeito:'como a comissão chega',entradaPaga:'entrada paga',obs:'observação'};
 function diffFields(a,b){ return Object.keys(FIELD_LABEL).filter(k=>String(a[k]??'')!==String(b[k]??'')).map(k=>FIELD_LABEL[k]); }
 
 /* ---------- persistence ---------- */
@@ -945,6 +973,11 @@ async function persistCfg(acao){ if(readOnly){ toast('Somente leitura'); return 
   writeLog({data:nowLocal(), quem:operador(), acao:acao||'alterou configurações (corretores/construtoras)', cliente:'', vendaId:null, tipo:'config'});
   return true;
 }
+async function salvarFicha(nome, dados){ const igual=c=>String(c.nome||'').trim().toLowerCase()===String(nome||'').trim().toLowerCase(); let c=cfg.construtoras.find(igual); const nova=!c; if(nova){ c={nome:String(nome).trim(),pct:5,repasse:'7'}; cfg.construtoras.push(c); } const antes={...c};
+  Object.keys(dados||{}).forEach(k=>{ const v=dados[k]; if(v==null||v===''||v===false) delete c[k]; else c[k]=v; }); if(c.pct==null) c.pct=antes.pct;
+  const jeitos=window.RadarLancar?RadarLancar.JEITOS:{}; const mudou=[c.pct!==antes.pct||nova?`${String(c.pct).replace('.',',')}%`:'', c.jeito!==antes.jeito||c.atoMin!==antes.atoMin?(jeitos[c.jeito]||'').toLowerCase()+(c.jeito==='ato'&&c.atoMin?` a partir de ${String(c.atoMin).replace('.',',')}%`:''):'', c.quem!==antes.quem?(c.quem?`pela ${c.quem}`:'paga direto'):'', c.grupo!==antes.grupo?(c.grupo?`projeto da ${c.grupo}`:'sem outra dona'):'', !!c.boleto!==!!antes.boleto?(c.boleto?'boleto que o cliente paga':'sem boleto'):'', textoRegra(lerRegra(c.repasse))!==textoRegra(lerRegra(antes.repasse))?`prazo: ${textoRegra(lerRegra(c.repasse)).toLowerCase()}`:''].filter(Boolean).join(', ');
+  return persistCfg(`${nova?'cadastrou a construtora':'mudou a ficha da construtora'} ${c.nome}${mudou?` (${mudou})`:''}`); }
+async function salvarCorretor(nome){ const n=String(nome||'').trim(); if(!n||cfg.corretores.some(c=>c.nome.toLowerCase()===n.toLowerCase())) return true; cfg.corretores.push({nome:n,ceo:false}); return persistCfg(`adicionou o corretor ${n}`); }
 async function togglePaid(saleId, idx, paid, dataPago, valor, repassar){ if(readOnly){ toast('Somente leitura'); return; }
   const s = sales.find(x=>x.id===saleId); if(!s) return;
   const rec = {...(s.recebimentos||{})};
@@ -994,7 +1027,7 @@ function askDate(titulo, sugestao, cb, opts){
   document.getElementById('dateCancel').addEventListener('click',close);
   document.getElementById('dateBg').addEventListener('click',e=>{ if(e.target.id==='dateBg') close(); });
   document.getElementById('dateOk').addEventListener('click',()=>{ const v=document.getElementById('dateInput').value; if(!v){ toast('Informe a data'); return; } const a=document.getElementById('amtInput'); const val=a?Number(a.value):null; const ck=document.getElementById('chkInput'); const checked=ck?ck.checked:null; close(); cb(v, val, checked); });
-  setTimeout(()=>document.getElementById('dateInput').focus(),50);
+  setTimeout(()=>{ const x=document.getElementById('dateInput'); if(x) x.focus(); },50);
 }
 
 let downloadsNs=null; let lastInstList=[]; let caixaNs=null;
@@ -1047,6 +1080,7 @@ const icoJ = (n,l) => window.RadarPredios ? RadarPredios.icone(n,l||20) : '';
 const NAV = [
   {id:'overview',label:'Início',sub:'O mês, o ano e os indicadores da Fortal',icon:icoJ('inicio')},
   {id:'sales',label:'Vendas',sub:'Cadastro e acompanhamento de cada venda',icon:icoJ('vendas')},
+  {id:'receber',label:'Receber e cobrar',sub:'Quem pagou e a gente não recebeu, quem está vencido e quem vai vencer',icon:icoJ('receber')},
   {id:'installments',label:'Recebimentos',sub:'Entradas e parcelas de comissão, com datas de repasse',icon:icoJ('receber')},
   {id:'cobrancas',label:'Cobranças',sub:'Clientes com parcela vencida e construtoras devendo · mensagens prontas',icon:icoJ('receber')},
   {id:'entradas',label:'Entradas',sub:'Vendas assinadas sem entrada confirmada · régua de cobrança',icon:icoJ('entradas')},
@@ -1060,15 +1094,17 @@ const NAV = [
   {id:'config',label:'Ajustes',sub:'Corretores, construtoras e regras de cálculo',icon:icoJ('ajustes')}
 ];
 // menu em 6 grupos: o botão do grupo abre a primeira tela dele; as outras ficam nas sub-abas (#subnav)
+const temReceber = !!window.RadarReceber;
 const GRUPOS = [
   {id:'painel', label:'Início', views:['overview','alerts'], rot:{}, semAbas:true},
-  {id:'receber', label:'Receber e cobrar', views:['installments','cobrancas','entradas'], rot:{installments:'Recebimentos', cobrancas:'Cobranças', entradas:'Entradas'}},
+  temReceber ? {id:'receber', label:'Receber e cobrar', views:['receber','installments','entradas'], outras:['cobrancas'], rot:{receber:'Clientes', installments:'Todos os lançamentos', entradas:'Entradas'}}
+    : {id:'receber', label:'Receber e cobrar', views:['installments','cobrancas','entradas'], rot:{installments:'Recebimentos', cobrancas:'Cobranças', entradas:'Entradas'}},
   {id:'vendas', label:'Vendas', views:['sales','distratos','historico'], rot:{sales:'Vendas', distratos:'Distratos', historico:'Histórico'}},
   {id:'corretores', label:'Corretores', views:['brokers'], rot:{}},
   {id:'caixa', label:'Caixa', views:['caixa'], rot:{}},
   {id:'ajustes', label:'Ajustes', views:['config'], rot:{}}
 ];
-const grupoDe = v => GRUPOS.find(g=>g.views.includes(v)) || null;
+const grupoDe = v => GRUPOS.find(g=>g.views.includes(v)||(g.outras||[]).includes(v)) || null;
 function openMore(nAlerts){
   const root=document.getElementById('modalRoot'), app=window.RadarApp, crm=app&&app.nivel&&app.nivel()==='admin';
   const linha=(at,ic,b,s,n,on)=>`<button class="more-item ${on?'active':''}" ${at}>${icoJ(ic,22)}<span><b>${b}</b><small>${s}</small></span>${n?`<i class="n">${n}</i>`:''}</button>`;
@@ -1093,21 +1129,22 @@ function renderNav(){
   const n = alerts.filter(a=>a.level==='crit'||a.level==='warn').length;
     const nc = allInstallments().filter(p=>p.status==='cliente'||p.status==='atrasado').length;
   const ne = entradasPendentes().acao;
+  const nr = temReceber&&!brokerMode ? RadarReceber.pedem() : 0;
   const BROKER_NAV=['brokers','cobrancas','entradas']; const BL={brokers:'Meu extrato',cobrancas:'Meus clientes',entradas:'Minhas entradas'};
-  const badge = v => v==='alerts' ? n : v==='cobrancas' ? nc : v==='entradas' ? ne : 0;
+  const badge = v => v==='alerts' ? n : v==='receber' ? nr : v==='cobrancas' ? nc : v==='entradas' ? ne : 0;
   const B = k => k ? `<span class="badge">${k}</span>` : '';
   const g = grupoDe(view);
   if(brokerMode){
     document.getElementById('nav').innerHTML = BROKER_NAV.map(id=>({...NAV.find(x=>x.id===id), label:BL[id]})).map(x=>`<button data-v="${x.id}" class="${view===x.id?'active':''}">${x.icon}${x.label}${B(badge(x.id))}</button>`).join('');
   } else {
     const grupos = GRUPOS.filter(gr=>!(readOnly&&gr.id==='ajustes') && (gr.id!=='caixa'||caixaVisivel()));
-    document.getElementById('nav').innerHTML = grupos.map(gr=>{ const x=NAV.find(y=>y.id===gr.views[0]); return `<button data-v="${gr.views[0]}" data-g="${gr.id}" class="${g&&g.id===gr.id?'active':''}">${x.icon}${gr.label}${gr.id==='painel'?'':B(gr.views.reduce((a,v)=>a+badge(v),0))}</button>`+(gr.id==='caixa'||(gr.id==='corretores'&&!caixaVisivel())?`<button type="button" data-ind>${icoJ('ano')}Indicadores</button>`:''); }).join('');
+    document.getElementById('nav').innerHTML = grupos.map(gr=>{ const x=NAV.find(y=>y.id===gr.views[0]); return `<button data-v="${gr.views[0]}" data-g="${gr.id}" class="${g&&g.id===gr.id?'active':''}">${x.icon}${gr.label}${gr.id==='painel'?'':B(gr.id==='receber'&&temReceber?nr:gr.views.reduce((a,v)=>a+badge(v),0))}</button>`+(gr.id==='caixa'||(gr.id==='corretores'&&!caixaVisivel())?`<button type="button" data-ind>${icoJ('ano')}Indicadores</button>`:''); }).join('');
   }
   // sub-abas do grupo aberto
   const sub = document.getElementById('subnav');
   if(sub){ const gr = !brokerMode && g && g.views.length>1 && !g.semAbas ? g : null; sub.hidden = !gr;
     sub.innerHTML = gr ? gr.views.map(v=>`<button type="button" data-v="${v}" class="${view===v?'active':''}"${view===v?' aria-current="page"':''}>${gr.rot[v]}${B(badge(v))}</button>`).join('') : ''; }
-  const MOBILE_MAIN=brokerMode?['brokers','cobrancas','entradas']:['overview','installments','sales']; const MOBILE_LABEL=brokerMode?{brokers:'Meu extrato',cobrancas:'Meus clientes',entradas:'Entradas'}:{overview:'Início',installments:'Receber',sales:'Vendas'};
+  const MOBILE_MAIN=brokerMode?['brokers','cobrancas','entradas']:['overview',temReceber?'receber':'installments','sales']; const MOBILE_LABEL=brokerMode?{brokers:'Meu extrato',cobrancas:'Meus clientes',entradas:'Entradas'}:{overview:'Início',receber:'Receber',installments:'Receber',sales:'Vendas'};
   const ativoMob = id => brokerMode ? view===id : !!(g && g.views[0]===id);
   const moreActive = !brokerMode && !(g && MOBILE_MAIN.includes(g.views[0]));
   const bms = MOBILE_MAIN.map(id=>NAV.find(x=>x.id===id)).map(x=>`<button data-v="${x.id}" class="${ativoMob(x.id)?'active':''}">${x.icon}${MOBILE_LABEL[x.id]||x.label}</button>`);
@@ -1333,9 +1370,20 @@ function copiarTexto(t){
     function fallback(){ try{ const ta=document.createElement('textarea'); ta.value=t; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select(); const ok=document.execCommand('copy'); document.body.removeChild(ta); done(ok); }catch(e){ done(false); } }
   });
 }
-function msgCliente(p){ const s=p.venda; const nome=(s.cliente||'').split(' ')[0]; return `Olá ${nome}, tudo bem? Aqui é ${s.corretor}, da Fortal Inteligência Imobiliária. Passando para lembrar da ${p.tipo.toLowerCase()} do seu contrato no ${s.empreendimento||s.construtora} (unidade ${s.unidade||'-'}), no valor de ${fmt2(p.valorCliente)}, com vencimento em ${fmtD(p.dataCliente)}, que ainda consta em aberto junto à ${s.construtora}. Consegue me confirmar se o pagamento já foi feito? Se precisar da 2ª via do boleto ou de qualquer ajuda, é só me chamar. Obrigado!`; }
-function msgConstrutora(c, arr){ return `Olá, aqui é da Fortal Inteligência Imobiliária. Estamos conferindo os repasses de comissão da ${c} e ainda não identificamos os pagamentos abaixo:\n${arr.map(p=>`• ${p.venda.cliente} · un. ${p.venda.unidade||'-'} · ${p.tipo.toLowerCase()} · ${fmt2(p.comissao)} · previsto para ${fmtD(p.dataRecebimento)}`).join('\n')}\nTotal: ${fmt2(arr.reduce((a,p)=>a+p.comissao,0))}. Podem nos dar uma posição sobre a data de pagamento? Obrigado!`; }
-function msgLembrete(p){ const s=p.venda; const nome=(s.cliente||'').split(' ')[0]; return `Olá ${nome}, tudo bem? Aqui é ${s.corretor}, da Fortal. Só lembrando que a ${p.tipo.toLowerCase()} do seu contrato no ${s.empreendimento||s.construtora} (unidade ${s.unidade||'-'}), de ${fmt2(p.valorCliente)}, vence em ${fmtD(p.dataCliente)}. Qualquer dúvida com o boleto, me chama. Obrigado!`; }
+const quemCobra = s => (window.RadarRegras ? RadarRegras.ficha(cfg, s.construtora).quem : '') || 'pagadoria';
+const oQuePaga = p => p.boleto ? `do boleto da ${quemCobra(p.venda)}` : `da ${p.tipo.toLowerCase()}`;
+function msgCliente(p){ const s=p.venda; const nome=(s.cliente||'').split(' ')[0]; return `Olá ${nome}, tudo bem? Aqui é ${s.corretor}, da Fortal Inteligência Imobiliária. Passando para lembrar ${oQuePaga(p)} do seu contrato no ${s.empreendimento||s.construtora} (unidade ${s.unidade||'-'})${Number(p.valorCliente)>0?`, no valor de ${fmt2(p.valorCliente)}`:''}, com vencimento em ${fmtD(p.dataCliente)}, que ainda consta em aberto junto à ${p.boleto?quemCobra(s):s.construtora}. Consegue me confirmar se o pagamento já foi feito? Se precisar da 2ª via do boleto ou de qualquer ajuda, é só me chamar. Obrigado!`; }
+function msgConstrutora(c, arr, quem){ return `Olá, aqui é da Fortal Inteligência Imobiliária. Estamos conferindo ${quem?`as comissões da ${c} que vêm pela ${quem}`:`os repasses de comissão da ${c}`} e ainda não identificamos os pagamentos abaixo:\n${arr.map(p=>`• ${p.venda.cliente} · un. ${p.venda.unidade||'-'} · ${p.tipo.toLowerCase()} · ${fmt2(p.comissao)} · previsto para ${fmtD(p.dataRecebimento)}`).join('\n')}\nTotal: ${fmt2(arr.reduce((a,p)=>a+p.comissao,0))}. Podem nos dar uma posição sobre a data de pagamento? Obrigado!`; }
+function msgLembrete(p){ const s=p.venda; const nome=(s.cliente||'').split(' ')[0]; return `Olá ${nome}, tudo bem? Aqui é ${s.corretor}, da Fortal. Só lembrando que ${p.boleto?`o boleto da ${quemCobra(s)}`:`a ${p.tipo.toLowerCase()}`} do seu contrato no ${s.empreendimento||s.construtora} (unidade ${s.unidade||'-'})${Number(p.valorCliente)>0?`, de ${fmt2(p.valorCliente)},`:''} vence ${p.dataCliente===today?'hoje':`em ${fmtD(p.dataCliente)}`}. Qualquer dúvida com o boleto, me chama. Obrigado!`; }
+// várias parcelas ou várias unidades do mesmo cliente numa mensagem só (tela Receber e cobrar)
+const unidadesDe = arr => { const u=[...new Set(arr.map(x=>(x.venda||x).unidade||'-'))]; return {n:u.length, txt:u.length>1?`unidades ${u.slice(0,-1).join(', ')} e ${u[u.length-1]}`:`unidade ${u[0]}`}; };
+function msgLembretes(arr){ if(arr.length===1) return msgLembrete(arr[0]); const s=arr[0].venda; const nome=(s.cliente||'').split(' ')[0]; const u=unidadesDe(arr); return `Olá ${nome}, tudo bem? Aqui é ${s.corretor}, da Fortal. Só lembrando ${arr[0].boleto?`dos boletos da ${quemCobra(s)}`:'das próximas parcelas'} do seu contrato no ${s.empreendimento||s.construtora} (${u.txt}):\n${arr.map(p=>`• ${u.n>1?`un. ${p.venda.unidade||'-'} · `:''}${p.boleto?p.tipo.replace('Parcela','Boleto'):p.tipo}${Number(p.valorCliente)>0?` · ${fmt2(p.valorCliente)}`:''} · vence em ${fmtD(p.dataCliente)}`).join('\n')}\nQualquer dúvida com os boletos, me chama. Obrigado!`; }
+// entrada: a mensagem do passo da régua; parada há mais tempo, vai a do sócio (quem tem nome no aparelho) ou a de ligar
+function msgEntradas(lista){ const passo=s=>{ const k=reguaEntrada(s).passo; return k==='socio'||k==='decidir' ? (quemSou()?'socio':'ligar') : k==='agendada' ? 'dados' : k; };
+  if(lista.length===1) return msgEntrada(lista[0], passo(lista[0]));
+  const s=lista[0]; const nome=(s.cliente||'').split(' ')[0]; const u=unidadesDe(lista); const venceu=reguaEntrada(s).atrasada; const tot=lista.reduce((a,x)=>a+(Number(x.entrada)||0),0);
+  return `Olá ${nome}, tudo bem? Aqui é ${s.corretor}, da Fortal. ${venceu?'Ainda não consta o pagamento das entradas':'Só lembrando das entradas'} das suas unidades no ${s.empreendimento||s.construtora}:\n${lista.map(x=>`• un. ${x.unidade||'-'}${Number(x.entrada)>0?` · ${fmt2(Number(x.entrada))}`:''} · ${venceu?'venceu':'vence'} em ${fmtD(reguaEntrada(x).venc)}`).join('\n')}${tot>0&&u.n>1?`\nTotal: ${fmt2(tot)}.`:''}${venceu?' Posso te ligar rapidinho hoje para ver se está tudo certo com os boletos?':' Qualquer coisa com os boletos, me chama.'}`; }
+function msgPedirCronograma(lista, quem){ const c=lista[0].construtora; const um=lista.length===1; return `Olá, aqui é da Fortal Inteligência Imobiliária. Precisamos do cronograma de pagamento da comissão ${um?'desta venda':'destas vendas'} da ${c}${quem?`, que vem pela ${quem}`:''}:\n${lista.map(s=>`• ${s.cliente} · un. ${s.unidade||'-'}${s.dataVenda?` · venda de ${fmtD(s.dataVenda)}`:''} · comissão de ${fmt2(schedule(s).total)}`).join('\n')}\nPodem mandar a data e o valor de cada pagamento? Obrigado!`; }
 async function marcarCobrado(saleId, idx){ if(readOnly){ toast('Somente leitura'); return; }
   const s=sales.find(x=>x.id===saleId); if(!s) return; const p=schedule(s).list.find(x=>x.idx===idx);
   const cb={...(s.cobrancas||{})}; cb[idx]={data:today, quem:operador()};
@@ -1565,7 +1613,7 @@ function renderSales(){
   t.innerHTML=`<thead><tr><th>Data</th><th>Cliente</th><th>Corretor · Construtora</th><th class="r">Imóvel</th><th class="r">Entrada</th><th class="r">Comissão</th><th>Progresso</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(({s,sc})=>{
     const pctRec = sc.total? sc.recebido/sc.total*100:0;
     const st = sc.distrato? '<span class="tag crit"><span class="dot"></span>Distrato</span>' : sc.quitada? '<span class="tag ok"><span class="dot"></span>Quitada</span>' : sc.semData? '<span class="tag warn"><span class="dot"></span>Sem data</span>' : (s.entradaPaga===false && !sc.list[0].pago)? '<span class="tag warn"><span class="dot"></span>Aguardando entrada</span>' : sc.atrasados? `<span class="tag crit"><span class="dot"></span>${sc.atrasados} atraso${sc.atrasados>1?'s':''}</span>` : sc.semParcela? '<span class="tag warn"><span class="dot"></span>Falta parcela</span>' : '<span class="tag info"><span class="dot"></span>Em andamento</span>';
-    return `<tr><td class="tn nw"><b>${fmtDs(s.dataVenda||s.dataEntrada)}</b><div class="sub">${s.dataEntrada?'entrada '+fmtDs(s.dataEntrada):'sem data'}</div></td><td class="cli"><span class="name">${esc(s.cliente)}</span><div class="sub" title="${esc([s.unidade?'un. '+s.unidade:'',s.integral?'comissão integral':'',s.obs||''].filter(Boolean).join(' · '))}">${s.unidade?'un. '+esc(s.unidade)+(nUnits(s)>1?' ('+nUnits(s)+' vendas)':''):''}${s.integral?' · integral':''}${s.obs&&!/^\s*$/.test(s.obs)?' · '+esc(s.obs):''}${s.exemplo?' · exemplo':''}</div></td><td><div class="chips" style="margin-top:0"><span class="chipn"><span class="avatar">${initials(s.corretor)}</span>${esc(s.corretor)}${isCeo(s.corretor)?' · CEO':''}</span><span class="chipn">${esc(s.construtora)} · ${s.pct}%${s.comissaoManual!=null&&s.comissaoManual!==''?' neg.':''}</span></div></td><td class="r tn">${fmt(s.valorImovel)}</td><td class="r tn">${s.entrada?fmt(s.entrada):esc(s.entradaObs||'—')}<div class="sub">${s.valorImovel?(s.entrada/s.valorImovel*100).toFixed(1):0}%${Number(s.parcela)>0?` · ${fmt(s.parcela)}/mês`:''}</div></td><td class="r tn"><b>${fmt(sc.total)}</b><div class="sub">empresa ${fmt(sc.list.reduce((a,p)=>a+p.empresa,0))}</div></td><td class="prog">${sc.distrato?`<span class="sub">cancelada${sc.recebido?' · '+fmt(sc.recebido)+' mantidos':''}</span>`:`<div class="bar" title="${fmt(sc.recebido)} recebidos de ${fmt(sc.total)}"><i style="width:${pctRec}%"></i></div><div class="sub tn">${fmt(sc.recebido)} de ${fmt(sc.total)} · ${sc.list.filter(p=>p.pago).length}/${sc.list.length}</div>`}</td><td>${st}</td><td><div class="rowbtns"><button class="iconbtn" title="Editar" data-edit="${s.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button><button class="iconbtn" title="Excluir" data-del="${s.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button></div></td></tr>`;}).join('')}</tbody>`;
+    return `<tr><td class="tn nw"><b>${fmtDs(s.dataVenda||s.dataEntrada)}</b><div class="sub">${s.dataEntrada?'entrada '+fmtDs(s.dataEntrada):'sem data'}</div></td><td class="cli"><span class="name">${esc(s.cliente)}</span><div class="sub" title="${esc([s.unidade?'un. '+s.unidade:'',s.integral?'comissão de uma vez':'',s.obs||''].filter(Boolean).join(' · '))}">${s.unidade?'un. '+esc(s.unidade)+(nUnits(s)>1?' ('+nUnits(s)+' vendas)':''):''}${s.integral?' · de uma vez':sc.list.some(p=>p.aDefinir)?(s.jeito==='financiamento'?' · no financiamento':' · falta o cronograma'):''}${s.obs&&!/^\s*$/.test(s.obs)?' · '+esc(s.obs):''}${s.exemplo?' · exemplo':''}</div></td><td><div class="chips" style="margin-top:0"><span class="chipn"><span class="avatar">${initials(s.corretor)}</span>${esc(s.corretor)}${isCeo(s.corretor)?' · CEO':''}</span><span class="chipn">${esc(s.construtora)} · ${s.pct}%${s.comissaoManual!=null&&s.comissaoManual!==''?' neg.':''}</span></div></td><td class="r tn">${fmt(s.valorImovel)}</td><td class="r tn">${s.entrada?fmt(s.entrada):esc(s.entradaObs||'—')}<div class="sub">${s.valorImovel?(s.entrada/s.valorImovel*100).toFixed(1):0}%${Number(s.parcela)>0?` · ${fmt(s.parcela)}/mês`:''}</div></td><td class="r tn"><b>${fmt(sc.total)}</b><div class="sub">empresa ${fmt(sc.list.reduce((a,p)=>a+p.empresa,0))}</div></td><td class="prog">${sc.distrato?`<span class="sub">cancelada${sc.recebido?' · '+fmt(sc.recebido)+' mantidos':''}</span>`:`<div class="bar" title="${fmt(sc.recebido)} recebidos de ${fmt(sc.total)}"><i style="width:${pctRec}%"></i></div><div class="sub tn">${fmt(sc.recebido)} de ${fmt(sc.total)} · ${sc.list.filter(p=>p.pago).length}/${sc.list.length}</div>`}</td><td>${st}</td><td><div class="rowbtns"><button class="iconbtn" title="Editar" data-edit="${s.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button><button class="iconbtn" title="Excluir" data-del="${s.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button></div></td></tr>`;}).join('')}</tbody>`;
   t.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>openForm(sales.find(x=>x.id===b.dataset.edit))));
   t.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',()=>{ const s=sales.find(x=>x.id===b.dataset.del); askConfirm(`Excluir a venda de ${esc(s.cliente)}?`,'Ela vai para a lixeira por 30 dias (Configurações → Lixeira) e pode ser restaurada. O cronograma sai dos totais.',{okLabel:'Excluir',danger:true}).then(ok=>{ if(ok) removeSale(s.id); }); }));
 }
@@ -1758,7 +1806,7 @@ function renderEntradas(){
   sec.querySelectorAll('[data-ent-distrato]').forEach(b=>b.addEventListener('click',()=>{ const s=sales.find(x=>x.id===b.dataset.entDistrato); if(s) openForm(s); }));
 }
 
-function msgClienteMulti(arr){ const s=arr[0].venda; const nome=(s.cliente||'').split(' ')[0]; if(arr.length===1) return msgCliente(arr[0]); return `Olá ${nome}, tudo bem? Aqui é ${s.corretor}, da Fortal Inteligência Imobiliária. Passando para lembrar das parcelas do seu contrato no ${s.empreendimento||s.construtora} (unidade ${s.unidade||'-'}) que constam em aberto junto à ${s.construtora}:\n${arr.map(p=>`• ${p.tipo} · ${fmt2(p.valorCliente)} · venceu em ${fmtD(p.dataCliente)}`).join('\n')}\nTotal em aberto: ${fmt2(arr.reduce((a,p)=>a+p.valorCliente,0))}. Consegue me confirmar se algum desses pagamentos já foi feito? Se precisar da 2ª via dos boletos ou de ajuda para regularizar, é só me chamar. Obrigado!`; }
+function msgClienteMulti(arr){ const s=arr[0].venda; const nome=(s.cliente||'').split(' ')[0]; if(arr.length===1) return msgCliente(arr[0]); const u=unidadesDe(arr), tot=arr.reduce((a,p)=>a+(Number(p.valorCliente)||0),0), bol=arr[0].boleto; return `Olá ${nome}, tudo bem? Aqui é ${s.corretor}, da Fortal Inteligência Imobiliária. Passando para lembrar ${bol?`dos boletos da ${quemCobra(s)}`:'das parcelas'} do seu contrato no ${s.empreendimento||s.construtora} (${u.txt}) que constam em aberto${bol?'':` junto à ${s.construtora}`}:\n${arr.map(p=>`• ${u.n>1?`un. ${p.venda.unidade||'-'} · `:''}${p.boleto?p.tipo.replace('Parcela','Boleto'):p.tipo}${Number(p.valorCliente)>0?` · ${fmt2(p.valorCliente)}`:''} · venceu em ${fmtD(p.dataCliente)}`).join('\n')}\n${tot>0?`Total em aberto: ${fmt2(tot)}. `:''}Consegue me confirmar se algum desses pagamentos já foi feito? Se precisar da 2ª via dos boletos ou de ajuda para regularizar, é só me chamar. Obrigado!`; }
 function renderParcelasAtraso(t, inst){
   const groups = groupBy(inst, p=>p.venda.id).map(([id,arr])=>({id, arr:arr.sort((a,b)=>a.dataCliente.localeCompare(b.dataCliente)), venda:arr[0].venda})).sort((a,b)=>a.arr[0].dataCliente.localeCompare(b.arr[0].dataCliente));
   const dias = d => Math.max(0, Math.round((parseD(today)-parseD(d))/864e5));
@@ -1793,7 +1841,7 @@ async function backupExcel(){
   if(!downloadsNs){ toast('Download indisponível neste dispositivo'); return; }
   const wb=XLSX.utils.book_new();
   const num=v=>typeof v==='number'?Math.round(v*100)/100:v;
-  const vendas=[...sales,...lixeira].map(v=>{ const sc=schedule(v); return {ID:v.id,Cliente:v.cliente,Corretor:v.corretor,Construtora:v.construtora,Empreendimento:v.empreendimento||'',Unidade:v.unidade||'',QtdUnidades:nUnits(v),'Valor imóvel':num(v.valorImovel),'% comissão':v.pct,'Comissão negociada':num(v.comissaoManual),'Comissão total':num(sc.total),'% do corretor':sc.pctCorretor,'Entrada':num(v.entrada),'Data venda':v.dataVenda||'','Data entrada':v.dataEntrada||'','Entrada paga':v.entradaPaga===false?'não':'sim','Parcela cliente':num(v.parcela),'1ª parcela':v.dataPrimeiraParcela||'','Integral':v.integral?'sim':'não','Situação':v.statusContrato,'Forma pgto':v.formaPagamento||'','Recebido':num(sc.recebido||0),'Pendente':num(sc.pendente||0),'Sem cronograma':num(sc.restante||0),'Observação':v.obs||'','Excluída':v.excluida?'sim':'','Excluída em':v.excluidaEm||''}; });
+  const vendas=[...sales,...lixeira].map(v=>{ const sc=schedule(v); return {ID:v.id,Cliente:v.cliente,Corretor:v.corretor,Construtora:v.construtora,Empreendimento:v.empreendimento||'',Unidade:v.unidade||'',QtdUnidades:nUnits(v),'Valor imóvel':num(v.valorImovel),'% comissão':v.pct,'Comissão negociada':num(v.comissaoManual),'Comissão total':num(sc.total),'% do corretor':sc.pctCorretor,'Entrada':num(v.entrada),'Data venda':v.dataVenda||'','Data entrada':v.dataEntrada||'','Entrada paga':v.entradaPaga===false?'não':'sim','Parcela cliente':num(v.parcela),'1ª parcela':v.dataPrimeiraParcela||'','Integral':v.integral?'sim':'não','Como a comissão chega':v.jeito&&JEITOS_VENDA[v.jeito]?JEITOS_VENDA[v.jeito][0]:'','Situação':v.statusContrato,'Forma pgto':v.formaPagamento||'','Recebido':num(sc.recebido||0),'Pendente':num(sc.pendente||0),'Sem cronograma':num(sc.restante||0),'Observação':v.obs||'','Excluída':v.excluida?'sim':'','Excluída em':v.excluidaEm||''}; });
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(vendas), 'Vendas');
   const crono=allInstallments().map(p=>({Cliente:p.venda.cliente,Corretor:p.venda.corretor,Construtora:p.venda.construtora,Unidade:p.venda.unidade||'',Lançamento:p.tipo,'Cliente paga em':p.dataCliente||'','Cliente pagou':p.clientePagou?'sim':'não','Repasse previsto':p.dataRecebimento||'','Valor cliente':num(p.valorCliente),Comissão:num(p.comissao),Empresa:num(p.empresa),'Parte corretor':num(p.corretor),Status:p.status,Recebido:p.pago?'sim':'não','Recebido em':p.dataPago||'',Repassado:p.repassado?'sim':'não','Repassado em':p.dataRepasse||'','Cobrado em':((p.venda.cobrancas||{})[p.idx]||{}).data||''}));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(crono), 'Cronograma');
@@ -1858,8 +1906,9 @@ function askPctCorretor(i){ if(readOnly){ toast('Somente leitura'); return; }
 function renderConfig(){
   renderLixeira();
   document.getElementById('tblCfgBrokers').innerHTML=`<thead><tr><th>Nome</th><th>Perfil</th><th class="r">Vendas</th><th class="r">Meta mensal (R$ comissão)</th><th>Acesso</th><th></th></tr></thead><tbody>${cfg.corretores.map((c,i)=>`<tr><td><div class="who"><span class="avatar">${initials(c.nome)}</span><span class="name">${esc(c.nome)}</span></div></td><td>${c.ceo?'<span class="tag info">CEO · 100% empresa</span>':`<span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap"><span class="tag ${pctCad(c)!==50?'warn':'neutral'}">Corretor · ${fmtPct(pctCad(c))}${c.pctDesde?' desde '+fmtDs(c.pctDesde):''}</span><button class="btn sm ghost" data-pctc="${i}" aria-label="Mudar o % da comissão de ${esc(c.nome)}">mudar</button></span>`}</td><td class="r tn">${sales.filter(s=>s.corretor===c.nome).length}</td><td class="r"><input type="number" min="0" step="500" data-meta="${i}" value="${c.meta||''}" placeholder="0" style="width:110px;text-align:right;border:1px solid var(--line-strong);border-radius:4px;padding:6px 8px;background:var(--surface);color:var(--ink)"></td><td class="nw">${(c.pinHash||c.temPin)?'<span class="tag ok"><span class="dot"></span>PIN definido</span>':'<span class="tag neutral"><span class="dot"></span>sem acesso</span>'} <button class="btn sm ghost" data-pin="${i}">${(c.pinHash||c.temPin)?'Trocar':'Definir PIN'}</button></td><td><div class="rowbtns"><button class="btn sm" data-ceo="${i}">${c.ceo?'Tornar corretor':'Tornar CEO'}</button><button class="iconbtn" title="Remover" data-rmb="${i}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button></div></td></tr>`).join('')}</tbody>`;
-  document.getElementById('tblCfgBuilders').innerHTML=`<thead><tr><th>Construtora</th><th class="r">Comissão padrão</th><th>Como paga</th><th class="r">Vendas</th><th></th></tr></thead><tbody>${cfg.construtoras.map((c,i)=>`<tr><td class="name">${esc(c.nome)}</td><td class="r tn">${c.pct}%</td><td>${(()=>{ const r=lerRegra(c.repasse), campo='border:1px solid var(--line-strong);border-radius:4px;padding:6px 8px;background:var(--surface);color:var(--ink)'; return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><select data-modo="${i}" aria-label="Como a ${esc(c.nome)} paga" style="${campo}">${[['dias','Até N dias depois do cliente'],['dia','Dia fixo do mês'],['cronograma','Cronograma de cada venda'],['financiamento','No repasse do financiamento (sem data)']].map(([v,l])=>`<option value="${v}" ${r.modo===v?'selected':''}>${l}</option>`).join('')}</select>${r.modo==='dia'?'<span style="font-size:12.5px;color:var(--muted)">dia</span>':''}${r.modo==='dias'||r.modo==='dia'?`<input type="number" inputmode="numeric" data-num="${i}" min="${r.modo==='dia'?1:0}" max="${r.modo==='dia'?31:90}" step="1" value="${r.n}" aria-label="${r.modo==='dia'?'Dia do mês':'Dias depois do cliente'} · ${esc(c.nome)}" style="${campo};width:68px">`:''}${r.modo==='dias'?'<span style="font-size:12.5px;color:var(--muted)">dias</span>':''}</div>`; })()}</td><td class="r tn">${sales.filter(s=>s.construtora===c.nome).length}</td><td><div class="rowbtns"><button class="iconbtn" title="Remover" data-rmc="${i}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button></div></td></tr>`).join('')}</tbody>`;
+  document.getElementById('tblCfgBuilders').innerHTML=`<thead><tr><th>Construtora</th><th class="r">Comissão${window.RadarLancar?'':' padrão'}</th><th>${window.RadarLancar?'Como a comissão chega':'Como paga'}</th><th class="r">Vendas</th><th></th></tr></thead><tbody>${cfg.construtoras.map((c,i)=>window.RadarLancar?RadarLancar.linhaFicha(c,i,sales.filter(s=>s.construtora===c.nome).length,textoRegra(lerRegra(c.repasse))):`<tr><td class="name">${esc(c.nome)}</td><td class="r tn">${c.pct}%</td><td>${(()=>{ const r=lerRegra(c.repasse), campo='border:1px solid var(--line-strong);border-radius:4px;padding:6px 8px;background:var(--surface);color:var(--ink)'; return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><select data-modo="${i}" aria-label="Como a ${esc(c.nome)} paga" style="${campo}">${[['dias','Até N dias depois do cliente'],['dia','Dia fixo do mês'],['cronograma','Cronograma de cada venda'],['financiamento','No repasse do financiamento (sem data)']].map(([v,l])=>`<option value="${v}" ${r.modo===v?'selected':''}>${l}</option>`).join('')}</select>${r.modo==='dia'?'<span style="font-size:12.5px;color:var(--muted)">dia</span>':''}${r.modo==='dias'||r.modo==='dia'?`<input type="number" inputmode="numeric" data-num="${i}" min="${r.modo==='dia'?1:0}" max="${r.modo==='dia'?31:90}" step="1" value="${r.n}" aria-label="${r.modo==='dia'?'Dia do mês':'Dias depois do cliente'} · ${esc(c.nome)}" style="${campo};width:68px">`:''}${r.modo==='dias'?'<span style="font-size:12.5px;color:var(--muted)">dias</span>':''}</div>`; })()}</td><td class="r tn">${sales.filter(s=>s.construtora===c.nome).length}</td><td><div class="rowbtns"><button class="iconbtn" title="Remover" data-rmc="${i}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button></div></td></tr>`).join('')}</tbody>`;
   document.querySelectorAll('[data-meta]').forEach(inp=>inp.addEventListener('change',()=>{ cfg.corretores[inp.dataset.meta].meta=Number(inp.value)||0; persistCfg(`alterou a meta de ${cfg.corretores[inp.dataset.meta].nome} para ${fmt(cfg.corretores[inp.dataset.meta].meta)}`); }));
+  document.querySelectorAll('[data-fichac]').forEach(b=>b.addEventListener('click',()=>RadarLancar.ficha(cfg.construtoras[b.dataset.fichac].nome)));
   const salvarRegra=(i,valor)=>{ const c=cfg.construtoras[i]; c.repasse=valor; persistCfg(`alterou como a ${c.nome} paga: ${textoRegra(lerRegra(valor))}`); };
   document.querySelectorAll('[data-modo]').forEach(sel=>sel.addEventListener('change',()=>{ const i=Number(sel.dataset.modo), r=lerRegra(cfg.construtoras[i].repasse), m=sel.value; salvarRegra(i, m==='dias' ? String(r.modo==='dias'?r.n:7) : m==='dia' ? 'dia:'+(r.modo==='dia'?r.n:10) : m); }));
   document.querySelectorAll('[data-num]').forEach(inp=>inp.addEventListener('change',()=>{ const i=Number(inp.dataset.num), r=lerRegra(cfg.construtoras[i].repasse), t=String(inp.value).trim(), n=Number(t), dia=r.modo==='dia';
@@ -1896,6 +1945,10 @@ function parseLinhaPlanilha(txt){
   if(!r.cliente || !r.valorImovel) return null;
   return r;
 }
+// os quatro jeitos de receber; a venda antiga começa em "" (o cálculo que ela já tem) e só muda se alguém escolher outro
+const JEITOS_VENDA = {cliente:['Acompanha o cliente','Metade da entrada e metade de cada parcela, até bater o total.'], vista:['De uma vez','A comissão inteira depois que o cliente paga a entrada.'], cronograma:['Parcelada, com cronograma','A pagadoria ou a construtora manda as datas e os valores. Até lá, entra em aberto, sem data.'], financiamento:['No financiamento','Entra em aberto, sem data, até o banco liberar.'], integral:['De uma vez','Como já estava: a comissão inteira na entrada.'], '':['Cálculo de sempre','Como já estava: metade da entrada e metade de cada parcela, ou o cronograma lançado na venda.']};
+function opcoesJeito(s, antiga){ const atual=s.jeito||''; const op=(v,r)=>`<option value="${v}"${v===atual?' selected':''}>${r}</option>`; return (antiga&&!atual ? `<option value="${s.integral?'integral':''}" selected>${JEITOS_VENDA[s.integral?'integral':''][0]}${s.integral?', como está hoje':''}</option>` : '')+['cliente','vista','cronograma','financiamento'].map(k=>op(k,JEITOS_VENDA[k][0])).join(''); }
+const lerJeito = v => v==='integral' ? {integral:true} : v==='' ? {integral:false} : {jeito:v, integral:v==='vista'};
 function openForm(existing, opts){ opts=opts||{}; if(readOnly){ toast('Somente leitura'); return; }
   const s = existing ? {...existing} : {id:uid(),cliente:'',corretor:cfg.corretores[0]?cfg.corretores[0].nome:'',construtora:cfg.construtoras[0]?cfg.construtoras[0].nome:'',valorImovel:'',pct:cfg.construtoras[0]?cfg.construtoras[0].pct:5,entrada:'',dataEntrada:today,dataVenda:today,parcela:'',dataPrimeiraParcela:'',recebimentos:{},...(opts.dados||{})};
   const root=document.getElementById('modalRoot');
@@ -1920,7 +1973,7 @@ function openForm(existing, opts){ opts=opts||{}; if(readOnly){ toast('Somente l
       <label>Situação do contrato<select id="f_statusContrato"><option value="ativo" ${s.statusContrato!=='distrato'?'selected':''}>Ativo</option><option value="distrato" ${s.statusContrato==='distrato'?'selected':''}>Distrato (cancelado)</option></select></label>
       <label>Forma de pagamento<select id="f_forma">${['Pix','Boleto','Pagadoria','Outro'].map(o=>`<option ${(s.formaPagamento||'Pix')===o?'selected':''}>${o}</option>`).join('')}</select></label>
       <label class="full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="f_entradaPaga" ${s.entradaPaga===false?'':'checked'} style="width:auto"> Cliente já pagou a entrada (desmarque se ainda está em aberto)</label>
-      <label class="full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="f_integral" ${s.integral?'checked':''} style="width:auto"> Comissão recebida integralmente na entrada (sem parcelamento)</label>
+      <label class="full">Como a comissão chega<select id="f_jeito">${opcoesJeito(s,!!existing)}</select><span class="sub" id="f_jeitoDica" style="font-weight:400;font-size:12.5px;line-height:1.4"></span></label>
       <label class="full">Observação<input id="f_obs" value="${esc(s.obs||'')}" placeholder="Ex.: receber 18/09, permuta, carro…"></label>
       <div class="preview" id="preview"></div>
     </form>
@@ -1932,7 +1985,7 @@ function openForm(existing, opts){ opts=opts||{}; if(readOnly){ toast('Somente l
     </div>
   </div></div>`;
   const g=id=>document.getElementById(id);
-  const read=()=>({...s, cliente:g('f_cliente').value.trim(), corretor:g('f_corretor').value, construtora:g('f_construtora').value, valorImovel:Number(g('f_valor').value)||0, pct:Number(g('f_pct').value)||0, entrada:Number(g('f_entrada').value)||0, dataEntrada:g('f_dataEntrada').value, dataVenda:g('f_dataVenda').value, parcela:Number(g('f_parcela').value)||0, dataPrimeiraParcela:g('f_dataParcela').value||'', unidade:g('f_unidade').value.trim(), qtdUnidades:g('f_qtd').value===''?null:Number(g('f_qtd').value), comissaoManual:g('f_comissaoManual').value===''?null:Number(g('f_comissaoManual').value), statusContrato:g('f_statusContrato').value, formaPagamento:g('f_forma').value, integral:g('f_integral').checked, entradaPaga:g('f_entradaPaga').checked, obs:g('f_obs').value.trim()});
+  const read=()=>({...s, cliente:g('f_cliente').value.trim(), corretor:g('f_corretor').value, construtora:g('f_construtora').value, valorImovel:Number(g('f_valor').value)||0, pct:Number(g('f_pct').value)||0, entrada:Number(g('f_entrada').value)||0, dataEntrada:g('f_dataEntrada').value, dataVenda:g('f_dataVenda').value, parcela:Number(g('f_parcela').value)||0, dataPrimeiraParcela:g('f_dataParcela').value||'', unidade:g('f_unidade').value.trim(), qtdUnidades:g('f_qtd').value===''?null:Number(g('f_qtd').value), comissaoManual:g('f_comissaoManual').value===''?null:Number(g('f_comissaoManual').value), statusContrato:g('f_statusContrato').value, formaPagamento:g('f_forma').value, ...lerJeito(g('f_jeito').value), entradaPaga:g('f_entradaPaga').checked, obs:g('f_obs').value.trim()});
   const pasteBox=g('f_paste');
   if(pasteBox){ pasteBox.addEventListener('input',()=>{ const r=parseLinhaPlanilha(pasteBox.value); const msg=g('f_pasteMsg'); if(!r){ msg.textContent=pasteBox.value.trim()?'Não reconheci a linha: cole a linha completa, da coluna Data até Empresa.':''; return; }
       const set=(id,val)=>{ if(val!==undefined&&val!==null&&val!=='') g(id).value=val; };
@@ -1941,22 +1994,27 @@ function openForm(existing, opts){ opts=opts||{}; if(readOnly){ toast('Somente l
       if(r.construtora){ const c=cfg.construtoras.find(x=>x.nome.toLowerCase()===r.construtora.toLowerCase()); g('f_construtora').value=c?c.nome:r.construtora; if(c&&!r.pct) g('f_pct').value=c.pct; }
       if(r.forma){ const o=[...g('f_forma').options].find(o=>o.value.toLowerCase()===r.forma.toLowerCase()); if(o) g('f_forma').value=o.value; }
       if(r.comissaoManual!=null) g('f_comissaoManual').value=r.comissaoManual;
-      g('f_entradaPaga').checked=r.entradaPaga!==false; g('f_integral').checked=!!r.integral; if(r.distrato) g('f_statusContrato').value='distrato';
+      g('f_entradaPaga').checked=r.entradaPaga!==false; g('f_jeito').value=r.integral?'vista':'cliente'; jeitoMao=true; if(r.distrato) g('f_statusContrato').value='distrato';
       msg.innerHTML=`<span style="color:var(--good);font-weight:600">Preenchido:</span> ${esc(r.cliente||'?')} · ${esc(r.construtora||'?')} un. ${esc(r.unidade||'?')} · ${r.valorImovel?fmt(r.valorImovel):'?'} · entrada ${r.entrada?fmt(r.entrada):'?'}${r.parcela?' · parcela '+fmt(r.parcela):''}${r.corretor?' · '+esc(r.corretor):''}. Confira os campos e clique em Cadastrar.`;
       upd(); }); }
+  // venda nova: o jeito acompanha a ficha da construtora e o tamanho do ato, até alguém escolher
+  let jeitoMao=!!existing||!!(opts.dados&&opts.dados.jeito);
+  const sugerirJeito=()=>{ if(!window.RadarRegras) return; const v=read(); let F=RadarRegras.ficha(cfg,v.construtora); if(!F.existe&&v.pct>0) F=RadarRegras.ficha({construtoras:[{nome:v.construtora,pct:v.pct}]},v.construtora); const J=RadarRegras.jeitoDaVenda(F,v.valorImovel,v.entrada); if(!jeitoMao) g('f_jeito').value=J.jeito||'cliente'; g('f_jeitoDica').textContent=(JEITOS_VENDA[g('f_jeito').value]||['',''])[1]+(F.jeito==='ato'&&v.valorImovel&&v.entrada&&!jeitoMao?` O ato é ${J.ato.toFixed(1).replace('.',',')}% do imóvel.`:''); };
+  g('f_jeito').addEventListener('change',()=>{ jeitoMao=true; });
   const upd=()=>{
+    sugerirJeito();
     const v=read();
     const sc=schedule(v); if(sc.distrato){ g('preview').innerHTML='<div class="sub">Contrato em distrato: não gera comissão nem entra nos totais.</div>'; return; }
     const n=sc.list.length-1; const pctEnt=v.valorImovel?(v.entrada/v.valorImovel*100):0;
     g('preview').innerHTML=`
       <div class="row"><span>Comissão total (${v.comissaoManual!=null?'valor negociado':v.pct+'% de '+fmt(v.valorImovel)})</span><b class="tn">${fmt2(sc.total)}</b></div>
-      <div class="row"><span>Entrada de ${pctEnt.toFixed(1)}% → ${v.entradaPaga===false?'aguardando o cliente pagar':'recebemos'}${v.dataEntrada?' (repasse '+fmtD(repasseDate(v.dataEntrada,v.construtora))+')':' (sem data)'}</span><b class="tn">${fmt2(sc.list[0].comissao)}</b></div>
-      ${n>0?`<div class="row"><span>Saldo parcelado: ${n} × ${fmt2(v.parcela/2)}${sc.list[n].comissao<v.parcela/2-0.005?` (última ${fmt2(sc.list[n].comissao)})`:''} · de ${fmtDs(sc.list[1].dataCliente)} a ${fmtDs(sc.list[n].dataCliente)}</span><b class="tn">${fmt2(sc.total-sc.list[0].comissao)}</b></div>`: sc.semParcela?`<div class="row" style="color:var(--crit);font-weight:600"><span>Faltam ${fmt2(sc.restante)} de comissão: informe a parcela mensal do cliente (ou marque "comissão integral") para salvar</span><b>⚠</b></div>`:`<div class="row"><span>Entrada quita a comissão inteira</span><b>✓</b></div>`}
+      ${sc.list[0].aDefinir?'':`<div class="row"><span>Entrada de ${pctEnt.toFixed(1)}% → ${v.entradaPaga===false?'aguardando o cliente pagar':'recebemos'}${v.dataEntrada?' (repasse '+fmtD(repasseDate(v.dataEntrada,v.construtora))+')':' (sem data)'}</span><b class="tn">${fmt2(sc.list[0].comissao)}</b></div>`}
+      ${sc.list[0].aDefinir?`<div class="row"><span>Fica em aberto, sem data, até ${v.jeito==='financiamento'?'sair o financiamento':'chegar o cronograma'}</span><b class="tn">${fmt2(sc.total)}</b></div>`:n>0?`<div class="row"><span>Saldo parcelado: ${n} × ${fmt2(v.parcela/2)}${sc.list[n].comissao<v.parcela/2-0.005?` (última ${fmt2(sc.list[n].comissao)})`:''} · de ${fmtDs(sc.list[1].dataCliente)} a ${fmtDs(sc.list[n].dataCliente)}</span><b class="tn">${fmt2(sc.total-sc.list[0].comissao)}</b></div>`: sc.semParcela?`<div class="row" style="color:var(--crit);font-weight:600"><span>Faltam ${fmt2(sc.restante)} de comissão: informe a parcela mensal do cliente ou mude "Como a comissão chega" para salvar</span><b>⚠</b></div>`:`<div class="row"><span>Entrada quita a comissão inteira</span><b>✓</b></div>`}
       <div class="row big"><span>Fica na empresa${sc.ceo?' (venda de CEO: 100%)':' ('+fmtPct(100-sc.pctCorretor)+')'}</span><b class="tn">${fmt2(sc.list.reduce((a,p)=>a+p.empresa,0))}</b></div>
       <div class="row"><span>Vai para o corretor${sc.ceo?' (0%)':' ('+fmtPct(sc.pctCorretor)+')'}</span><b class="tn">${fmt2(sc.list.reduce((a,p)=>a+p.corretor,0))}</b></div>`;
   };
   g('f_construtora').addEventListener('input',e=>{ const c=cfg.construtoras.find(x=>x.nome.toLowerCase()===e.target.value.trim().toLowerCase()); if(c) g('f_pct').value=c.pct; upd(); });
-  ['f_valor','f_pct','f_entrada','f_dataEntrada','f_parcela','f_dataParcela','f_corretor','f_cliente','f_comissaoManual','f_statusContrato','f_integral','f_entradaPaga'].forEach(id=>g(id).addEventListener('input',upd));
+  ['f_valor','f_pct','f_entrada','f_dataEntrada','f_parcela','f_dataParcela','f_corretor','f_cliente','f_comissaoManual','f_statusContrato','f_jeito','f_entradaPaga'].forEach(id=>g(id).addEventListener('input',upd));
   upd();
   const close=()=>{ root.innerHTML=''; };
   g('mCancel').addEventListener('click',close);
@@ -1965,8 +2023,8 @@ function openForm(existing, opts){ opts=opts||{}; if(readOnly){ toast('Somente l
   let dupOk=false;
   g('mSave').addEventListener('click',async()=>{ const v=read(); if(opts.dados&&!v.corretor){ showErr('Escolha o corretor que leva a comissão.'); g('f_corretor').focus(); return; } if(opts.dados&&!v.pct&&v.comissaoManual==null){ showErr('Informe a comissão (%) da construtora.'); g('f_pct').focus(); return; } if(!v.cliente||(!v.valorImovel&&v.comissaoManual==null)){ showErr('Preencha o nome do cliente e o valor do imóvel (ou a comissão negociada).'); return; }
     if(!existing && !dupOk){ const nz=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim(); const dup=sales.find(x=>nz(x.cliente)===nz(v.cliente) && (nz(x.unidade)===nz(v.unidade) || nz(x.construtora)===nz(v.construtora))); if(dup){ showErr(`Já existe uma venda de ${dup.cliente} · ${dup.construtora} un. ${dup.unidade||'-'} · ${fmt(dup.valorImovel||0)} (venda ${fmtDs(dup.dataVenda||dup.dataEntrada)}). Se for a mesma venda, cancele e edite a existente; se for outra unidade, clique em "Cadastrar venda" de novo para confirmar.`); dupOk=true; return; } }
-    const scv=schedule(v); if(!scv.distrato && scv.semParcela){ showErr(`Faltam ${fmt2(scv.restante)} de comissão sem cronograma: informe a parcela mensal do cliente ou marque "comissão integral" (quando a entrada/pagamento quita a comissão inteira).`); g('f_parcela').focus(); g('f_parcela').style.borderColor='var(--crit)'; return; }
-    delete v.exemplo; if(!cfg.construtoras.some(c=>c.nome.toLowerCase()===v.construtora.toLowerCase())&&v.construtora){ cfg.construtoras.push({nome:v.construtora,pct:v.pct,repasse:'7'}); persistCfg(`cadastrou a construtora ${v.construtora} (${v.pct}%)`); }
+    const scv=schedule(v); if(!scv.distrato && scv.semParcela){ showErr(`Faltam ${fmt2(scv.restante)} de comissão sem cronograma: informe a parcela mensal do cliente ou mude "Como a comissão chega" (se a pagadoria ainda não mandou as datas, escolha "Parcelada, com cronograma").`); g('f_parcela').focus(); g('f_parcela').style.borderColor='var(--crit)'; return; }
+    delete v.exemplo; if(!cfg.construtoras.some(c=>c.nome.toLowerCase()===v.construtora.toLowerCase())&&v.construtora){ cfg.construtoras.push({nome:v.construtora,pct:v.pct,repasse:'7',...(v.jeito?{jeito:v.jeito==='cliente'||v.jeito==='financiamento'?v.jeito:'ato'}:{})}); persistCfg(`cadastrou a construtora ${v.construtora} (${v.pct}%)`); }
     let acao;
     if(existing){ const ch=diffFields(existing,v); if(existing.statusContrato!=='distrato'&&v.statusContrato==='distrato') acao='marcou distrato'; else if(existing.statusContrato==='distrato'&&v.statusContrato!=='distrato') acao='reativou o contrato'; else acao=ch.length?('editou: '+ch.join(', ')):'salvou sem alterações'; } else acao=opts.acao||'cadastrou a venda';
     g('mSave').disabled=true; g('mSave').textContent='Salvando…'; const ok=await persistSale(v, acao); if(ok){ close(); if(opts.aoSalvar){ try{ opts.aoSalvar(v); }catch(e){ console.error(e); } } } else { g('mSave').disabled=false; g('mSave').textContent=existing?'Salvar alterações':'Cadastrar venda'; showErr('Não foi possível salvar: '+(lastSaveError||'sem conexão com o banco')+'. Tente de novo; se continuar, me avise.'); } });
@@ -2038,7 +2096,7 @@ function extratoData(nome){
     // contagem no padrão da planilha (x/y): a entrada conta como o 1º lançamento
     const semEnt = sc.list.length>0 && sc.list[0].semEntrada;
     const nParc = sc.list.length, nParcDone = sc.list.filter(done).length;
-    const parcTxt = sc.distrato ? '—' : sc.semParcela ? 'a definir' : nParc<=1 ? 'à vista' : `${nParcDone} de ${nParc}`;
+    const parcTxt = sc.distrato ? '—' : sc.semParcela ? 'a definir' : sc.list.some(p=>p.aDefinir) ? (s.jeito==='financiamento'?'no financiamento':'falta o cronograma') : nParc<=1 ? 'à vista' : `${nParcDone} de ${nParc}`;
     rows.push({s,sc,tot,rec,arec,status,nParc,nParcDone,parcTxt});
     sc.list.forEach(p=>{ const item={...p,venda:s,parte:parte(p),liberada:p.pago&&!ceo,tipoN: nParc<=1 ? p.tipo : (p.idx===0 && !semEnt ? `Entrada · 1 de ${nParc}` : `Parcela ${p.idx+1} de ${nParc}`)}; if(!done(p)) pend.push(item); else reps.push(item); });
   });
@@ -2239,6 +2297,7 @@ function render(){
   if(view==='overview'){ renderKpis(); renderCharts(); renderNext(); if(window.RadarLucro) window.RadarLucro.desenhar(); if(window.RadarPainel) window.RadarPainel.desenhar(); }
   if(view==='sales') renderSales();
   if(view==='installments'){ renderInstallments(); if(window.RadarCronograma) window.RadarCronograma.desenhar(); }
+  if(view==='receber'&&temReceber){ RadarReceber.desenhar(); if(window.RadarCronograma&&RadarCronograma.repintar) RadarCronograma.repintar(); }
   if(view==='brokers'){ renderCharts(); renderBrokers(); renderExtratoControls(); }
   if(view==='config') renderConfig();
   if(view==='distratos') renderDistratos();
@@ -2315,6 +2374,21 @@ const acoesRecebimentos = {
   adiar(id, i){ const s=sales.find(x=>x.id===id); if(!s) return; const p=schedule(s).list.find(x=>x.idx===Number(i)); askDate('Cliente não pagou · nova previsão', p&&p.dataCliente?addMonths(p.dataCliente,1):today, (d,val)=>setPrevista(id,Number(i),d,val), {future:true,label:'Nova data prevista para o cliente pagar',hint:'A parcela sai de "Cliente não pagou" e volta para o cronograma na nova data. Fica registrado no histórico.',valor:p?p.comissao:0,valorLabel:'Valor previsto da comissão (R$)',valorHint:'Mantenha, salvo se a construtora reprogramou o valor.'}); },
   ajustarData(id, i){ const s=sales.find(x=>x.id===id); if(!s) return; const p=schedule(s).list.find(x=>x.idx===Number(i)); askDate('Ajustar previsão', p&&p.dataCliente||today, (d,val)=>setPrevista(id,Number(i),d,val), {future:true,label:'Data em que o cliente paga a parcela',hint:`O repasse da ${esc(s.construtora)} será calculado a partir dessa data (regra da construtora). As parcelas seguintes seguem +30 dias.`,valor:p?p.comissao:0,valorLabel:'Valor previsto da comissão (R$)',valorHint:'Altere só se a construtora programou um valor diferente (ex.: cronograma do portal VitaVendas / One Bela).'}); },
   cobrado(id, i){ marcarCobrado(id, Number(i)); },
+  cobradoLote(itens){ if(readOnly){ toast('Somente leitura'); return; }
+    (async()=>{ let ok=0, falha=0; const vistas=new Set();
+      for(const x of (itens||[])){ const s=sales.find(v=>v.id===x.id); if(!s||vistas.has(x.id)) continue; vistas.add(x.id);
+        const p=schedule(s).list.find(q=>q.idx===Number(x.idx)); let patch;
+        if(s.entradaPaga===false){ const passo=reguaEntrada(s).passo; patch={entradaContatos:[...(Array.isArray(s.entradaContatos)?s.entradaContatos:[]), {data:today, quem:quemSou(), passo}], historico:logHist(s, `cobrou o cliente pela entrada (vencida em ${fmtD(reguaEntrada(s).venc)})`)}; }
+        else { const casa=!!(p&&p.clientePagou), tipo=p?(p.idx===0&&!p.semEntrada?'entrada':p.tipo.toLowerCase()):'parcela '+x.idx; const cb={...(s.cobrancas||{})}; cb[Number(x.idx)]={data:today, quem:operador(), ...(casa?{de:'construtora'}:{})};
+          patch={cobrancas:cb, historico:logHist(s, casa ? `cobrou a construtora pela comissão da ${tipo}${p.dataRecebimento?` (prazo em ${fmtD(p.dataRecebimento)})`:''}` : `cobrou o cliente pela ${tipo} (vencida em ${fmtD(p?p.dataCliente:'')})`)}; }
+        if(db){ try{ await db.collection('vendas').doc(s.id).update(patch); ok++; }catch(e){ falha++; } }
+        else { const i=sales.findIndex(v=>v.id===s.id); sales[i]={...s,...patch}; ok++; }
+      }
+      if(!db){ saveLocal(); render(); }
+      toast(falha?'Não foi possível anotar a cobrança':ok>1?`Cobrança anotada em ${ok} vendas`:'Cobrança anotada');
+    })(); },
+  novaData(id, i){ const s=sales.find(x=>x.id===id); if(!s) return; if(s.entradaPaga!==false) return this.adiar(id, i);
+    askDate('Nova data para a entrada', addDays(today,3), d=>combinarEntrada(id,d), {future:true, label:'Dia em que o cliente vai pagar', hint:`Mais de ${prazoEntrada()} dias depois da venda pede o ok de um sócio. A data fica no histórico da venda.`}); },
   copiarMensagem(id, i){ const s=sales.find(x=>x.id===id); if(!s) return; const sc=schedule(s); const arr=sc.list.filter(p=>p.status==='cliente').map(p=>({...p, venda:s})).sort((a,b)=>a.dataCliente.localeCompare(b.dataCliente)); const p=sc.list.find(x=>x.idx===Number(i)); copiarTexto(arr.length>1 ? msgClienteMulti(arr) : msgCliente({...(arr[0]||p), venda:s})); },
   abrirVenda(id){ const s=sales.find(x=>x.id===id); if(s) openForm(s); },
   podeExportar: () => !!downloadsNs,
@@ -2330,7 +2404,7 @@ window.addEventListener('radar-tema',()=>{ marcarTema(); render(); });
 function marcarTema(){ document.querySelectorAll('[data-tema]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tema===RadarTema.atual()))); }
 marcarTema();
 document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('[data-tema]'); if(b) RadarTema.mudar(b.dataset.tema); const a=e.target.closest&&e.target.closest('.side [data-aparelho]'); if(a&&window.RadarApp) RadarApp.abrirPainel(); });
-window.RadarTelas={avisos:()=>buildAlerts().filter(a=>a.level==='crit'||a.level==='warn').length,msgConstrutora,copiar:copiarTexto,abrirVenda:(e,o)=>openForm(e||null,o||{}),vendas:()=>sales,config:()=>cfg,hoje:()=>today,periodo:()=>({ano:selYear,mes:selMonth}),motor:{schedule,isActive,nUnits,isCeo,pctCorretor,regra:regraConstrutora,textoRegra},ir:v=>{ view=v; render(); window.scrollTo({top:0}); },fmt,acoes:acoesRecebimentos,instFiltro:()=>instFilter};
+window.RadarTelas={avisos:()=>buildAlerts().filter(a=>a.level==='crit'||a.level==='warn').length,msgConstrutora,mensagens:{parcelas:msgClienteMulti,lembretes:msgLembretes,entradas:msgEntradas,pedirCronograma:msgPedirCronograma},salvarVenda:persistSale,erroAoSalvar:()=>lastSaveError,salvarFicha,salvarCorretor,copiar:copiarTexto,abrirVenda:(e,o)=>openForm(e||null,o||{}),vendas:()=>sales,config:()=>cfg,hoje:()=>today,periodo:()=>({ano:selYear,mes:selMonth}),motor:{schedule,isActive,nUnits,isCeo,pctCorretor,regra:regraConstrutora,textoRegra},ir:v=>{ view=v; render(); window.scrollTo({top:0}); },fmt,acoes:acoesRecebimentos,instFiltro:()=>instFilter};
 ['fSearch','fBroker','fStatus'].forEach(id=>document.getElementById(id).addEventListener('input',renderSales));
 document.querySelectorAll('[data-sp]').forEach(c=>c.addEventListener('click',()=>{ salesScope=c.dataset.sp; renderSales(); }));
 // filtro de construtoras das Vendas cadastradas: várias de uma vez, com busca e a conta de cada uma

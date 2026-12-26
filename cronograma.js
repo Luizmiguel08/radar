@@ -126,7 +126,7 @@ function montar(t){
       else if(b === 'cliente') idade = dias(p.dataCliente, hoje);
       else if(b === 'aguardando') idade = venc ? dias(venc, hoje) : 0;
       const dref = p.pago ? (p.dataPago || p.dataCaixa || p.dataRecebimento || '') : (p.dataRecebimento || '');
-      const it = {p, s, sc, v, b, idade, venc, dref, nParc, rotulo: p.idx === 0 && !p.semEntrada ? 'Entrada' : `${p.tipo} de ${nParc}`};
+      const it = {p, s, sc, v, b, idade, venc, dref, nParc, rotulo: p.aDefinir ? (p.tipo === 'Financiamento' ? 'No financiamento' : 'Falta o cronograma') : p.idx === 0 && !p.semEntrada ? 'Entrada' : `${p.tipo} de ${nParc}`};
       itens.push(it); v.itens.push(it);
     }
   }
@@ -381,6 +381,13 @@ body.rc-ativo #sec-installments > :not(#raCrono){display:none!important}
 .rc-adi-lista li.tot{font-weight:600}
 .rc-adi-data{display:flex;flex-direction:column;gap:2px;font-size:12px;font-weight:600;color:var(--ra-mut)}
 .rc-dlg.larga{width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 40px);display:flex;flex-direction:column}
+.rc-colar{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.rc-colar textarea{width:100%;min-height:58px;max-height:120px;resize:vertical;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);border-radius:4px;padding:8px 10px;font:400 14px/1.4 var(--letra);font-variant-numeric:tabular-nums}
+.rc-dlg .rc-leu{margin:5px 0 0;min-height:18px;color:var(--ink-2)}
+.rc-leu select{border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);border-radius:4px;padding:4px 6px;font-size:12.5px}
+.rc-vezes{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:4px 0 12px;font-size:12.5px;color:var(--ra-mut)}
+.rc-dlg .rc-vezes input{min-height:38px;margin:0;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);border-radius:4px;padding:6px 8px;font-variant-numeric:tabular-nums}
+.rc-vezes [data-n]{width:62px}
 .rc-dlg .rc-linhas{overflow:auto;display:flex;flex-direction:column;gap:6px;padding:2px;margin:0 -2px}
 .rc-dlg .rc-lin{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 40px;gap:8px;align-items:center}
 .rc-dlg .rc-lin .n{font-size:12px;font-weight:600;color:var(--ra-mut);text-align:right}
@@ -411,6 +418,8 @@ body.rc-ativo #sec-installments > :not(#raCrono){display:none!important}
   .rc-dlg .rc-lin,.rc-dlg .rc-cab-lin{grid-template-columns:16px minmax(0,1fr) 88px 44px;gap:6px}
   .rc-dlg .rc-lin input{min-height:44px;padding:6px 8px;font-size:16px}
   .rc-dlg .rc-lin .x{width:44px;height:44px}
+  .rc-colar textarea{font-size:16px}
+  .rc-dlg .rc-vezes input,.rc-vezes .btn{min-height:44px;font-size:16px}
   .rc-dlg [data-add]{min-height:44px}
   .rc-dlg .bts{flex-wrap:wrap}
   .rc-dlg .bts .btn{white-space:nowrap;min-height:44px}
@@ -832,10 +841,24 @@ function cronogramaConstrutora(id){
   const ler = () => [...dlg.querySelectorAll('.rc-lin')].map(r => ({data: r.querySelector('[data-d]').value, valor: r.querySelector('[data-v]').value}));
   const total = () => ler().reduce((a, x) => a + (parseFloat(String(x.valor).replace(',', '.')) || 0), 0);
   const pintarTot = () => { const tot = total(); const dif = Math.abs(tot - sc.total) > 0.005; const el = dlg.querySelector('.rc-tot'); el.className = 'rc-tot' + (dif ? ' dif' : ''); el.innerHTML = `Programado <b>${R2(tot)}</b> de ${R2(sc.total)} de comissão${dif ? `. ${tot < sc.total ? 'Faltam' : 'Passou'} <b>${R2(Math.abs(sc.total - tot))}</b>.` : ''}`; };
+  let colado = '', leu = '';
+  const RG = window.RadarRegras;
+  const semDatas = !tem && sc.list.some(p => p.aDefinir);
+  const vezes = {n: '', data: s.dataEntrada && RG ? RG.maisMeses(s.dataEntrada, 1) : ''};
+  // lê o texto colado e põe as linhas no quadro, sem mexer no campo em que se está escrevendo
+  const lerColado = (txt, col) => {
+    colado = txt; const r = RG.lerCronograma(txt, sc.total), el = dlg.querySelector('[data-leu]'); if(!r){ leu = txt.trim() ? 'Não achei data e valor nesse texto. Escreva um pagamento por linha, como 25/01/2027 4.155,60.' : ''; el.textContent = leu; return; }
+    const c = col != null ? r.colunas[col] : null, L2 = c && c.linhas ? c.linhas : r.linhas, k = c ? col : r.escolhida;
+    leu = `Li ${pl(L2.length, 'pagamento', 'pagamentos')}, ${R2(L2.reduce((a, x) => a + x.valor, 0))}. Confira embaixo.`;
+    el.innerHTML = esc(leu) + (r.colunas.length > 1 ? ` <label>Coluna <select data-coluna>${r.colunas.map((x, i) => `<option value="${i}"${i === k ? ' selected' : ''}>${i + 1}ª, soma ${R2(x.soma)}</option>`).join('')}</select></label>` : '');
+    dlg.querySelector('.rc-linhas').innerHTML = L2.map(linha).join(''); pintarTot();
+  };
   const linha = (x, k) => `<div class="rc-lin"><span class="n">${k + 1}</span><input type="date" data-d value="${esc(x.data)}" aria-label="Data do pagamento ${k + 1}"><input type="number" step="0.01" min="0" data-v value="${esc(x.valor)}" aria-label="Valor do pagamento ${k + 1}" inputmode="decimal"><button type="button" class="x" data-rm aria-label="Tirar o pagamento ${k + 1}">×</button></div>`;
   const pintar = lista => {
     dlg.innerHTML = `<h2 id="rcProgTit">Cronograma da construtora</h2>`
-      + `<p>${esc(s.cliente || 'Venda')} · ${esc(s.construtora || '')}${s.unidade ? ' · un. ' + esc(s.unidade) : ''}. Copie do portal as datas e os valores que a construtora programou. Eles passam a valer no lugar do cálculo pela entrada e pelas parcelas. O primeiro entra em "Cliente já pagou" quando a entrada está paga; os outros ficam como "Programado" até a data.</p>`
+      + `<p>${esc(s.cliente || 'Venda')} · ${esc(s.construtora || '')}${s.unidade ? ' · un. ' + esc(s.unidade) : ''}. Copie do portal as datas e os valores que a construtora programou. Eles passam a valer no lugar do cálculo pela entrada e pelas parcelas. ${String(s.formaPagamento || '').trim().toLowerCase() === 'pagadoria' ? 'Cada um espera o cliente pagar o boleto.' : 'Até o dia de cada um, ele aparece como "Programado".'}</p>`
+      + (RG ? `<label class="rc-colar">Cole o texto do portal ou do contrato<textarea data-colar rows="2" placeholder="25/01/2027  4.155,60" spellcheck="false">${esc(colado)}</textarea></label><p class="rc-leu" data-leu aria-live="polite">${esc(leu)}</p>`
+        + `<div class="rc-vezes"><span>Ou em</span><input type="number" min="1" max="120" step="1" inputmode="numeric" data-n value="${esc(vezes.n)}" aria-label="Quantos pagamentos iguais" placeholder="4"><span>iguais, a partir de</span><input type="date" data-de value="${esc(vezes.data)}" aria-label="Data do primeiro"><button type="button" class="btn sm" data-dividir>Montar</button></div>` : '')
       + `<div class="rc-cab-lin" aria-hidden="true"><span></span><span>Data do pagamento</span><span>Valor (R$)</span><span></span></div>`
       + `<div class="rc-linhas">${lista.map(linha).join('')}</div>`
       + `<div style="margin-top:8px"><button type="button" class="btn sm ghost" data-add>Adicionar pagamento</button></div>`
@@ -848,9 +871,10 @@ function cronogramaConstrutora(id){
   const tecla = e => { if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); fechar(); } };
   document.addEventListener('keydown', tecla, true);
   fundo.addEventListener('click', fechar);
-  dlg.addEventListener('input', pintarTot);
+  dlg.addEventListener('input', e => { if(e.target.matches('[data-colar]')) lerColado(e.target.value); else if(e.target.matches('[data-n]')) vezes.n = e.target.value; else if(e.target.matches('[data-de]')) vezes.data = e.target.value; else if(e.target.matches('[data-coluna]')) lerColado(colado, Number(e.target.value)); else pintarTot(); });
   dlg.addEventListener('click', e => {
     if(e.target.closest('[data-nao]')){ fechar(); return; }
+    if(e.target.closest('[data-dividir]')){ const n = Math.round(Number(vezes.n)); if(!(n >= 1 && n <= 120) || !/^\d{4}-\d{2}-\d{2}$/.test(vezes.data)){ aviso('Informe em quantas vezes e a data do primeiro.'); return; } dlg.querySelector('.rc-linhas').innerHTML = RG.iguais(n, sc.total, vezes.data).map(linha).join(''); pintarTot(); return; }
     if(e.target.closest('[data-add]')){ const at = ler(); const ult = at[at.length - 1]; at.push({data: ult && ult.data ? (() => { const d = pd(ult.data); d.setMonth(d.getMonth() + 1); return iso(d); })() : '', valor: ult ? ult.valor : ''}); pintar(at); const ins = dlg.querySelectorAll('[data-d]'); if(ins.length) ins[ins.length - 1].focus(); return; }
     const rm = e.target.closest('[data-rm]');
     if(rm){ const at = ler(); const k = [...dlg.querySelectorAll('[data-rm]')].indexOf(rm); at.splice(k, 1); pintar(at.length ? at : [{data: '', valor: ''}]); return; }
@@ -864,7 +888,7 @@ function cronogramaConstrutora(id){
     if(emPrevia() || !a || typeof a.salvarProgramado !== 'function') aviso(`Prévia: ${pl(lista.length, 'pagamento programado', 'pagamentos programados')} pela construtora, ${R2(lista.reduce((x, y) => x + y.valor, 0))}. Nada foi gravado.`);
     else a.salvarProgramado(id, lista);
   });
-  requestAnimationFrame(() => { fundo.classList.add('on'); dlg.classList.add('on'); const f = dlg.querySelector('[data-d]'); if(f) f.focus(); });
+  requestAnimationFrame(() => { fundo.classList.add('on'); dlg.classList.add('on'); const f = dlg.querySelector(semDatas ? '[data-colar]' : '[data-d]'); if(f) f.focus(); });
 }
 
 /* ---------- adiantamento da parte do corretor ---------- */
@@ -927,6 +951,9 @@ function desfazerAdiantamento(id){
 }
 
 /* ---------- detalhe da venda ---------- */
+// o painel e o quadro do cronograma também abrem de outra tela (Receber e cobrar), sem desenhar a lista daqui
+const naTela = () => { const s = $('sec-installments'); return !!(s && s.classList.contains('active')); };
+function repintar(){ const t = telas(); if(C.aberto && t && t.motor) painel(montar(t)); }
 function painel(D){
   const v = D.vendas.get(C.aberto.id);
   if(!v){ fecharPainel(); return; }
@@ -943,7 +970,7 @@ function painel(D){
       if(e.target.closest('[data-adiantar]')){ adiantarCorretor(C.aberto.id); return; }
       if(e.target.closest('[data-desadiantar]')){ desfazerAdiantamento(C.aberto.id); return; }
       const ac = e.target.closest('[data-acao]'); if(ac){ agir(ac.dataset.acao, C.aberto.id, ac.dataset.idx != null ? Number(ac.dataset.idx) : C.aberto.idx); return; }
-      const tr = e.target.closest('tr[data-idx]'); if(tr){ C.aberto.idx = Number(tr.dataset.idx); desenhar(); }
+      const tr = e.target.closest('tr[data-idx]'); if(tr){ C.aberto.idx = Number(tr.dataset.idx); if(naTela()) desenhar(); else repintar(); }
     });
     document.addEventListener('keydown', escPainel);
   }
@@ -965,7 +992,7 @@ function painel(D){
       if((p.idx > 0 || p.boleto) && !p.clientePagou && (!a || a.acao !== 'clientePagou')) bts.push(`<button type="button" class="btn sm" data-acao="clientePagou">Cliente pagou</button>`);
       if(it.b !== 'aguardando' && (!a || a.acao !== 'recebido')) bts.push(`<button type="button" class="btn sm" data-acao="recebido">Recebido</button>`);
       if(it.b === 'cliente') bts.push(`<button type="button" class="btn sm" data-acao="cobrado">Cobrado</button>`, `<button type="button" class="btn sm" data-acao="copiarMensagem">Copiar mensagem</button>`, ...(p.boleto ? [] : [`<button type="button" class="btn sm ghost" data-acao="adiar">Adiar</button>`]));
-      if(p.idx > 0 && !p.programado) bts.push(`<button type="button" class="btn sm ghost" data-acao="ajustarData">Ajustar data</button>`);
+      if(p.idx > 0 && !p.programado && !p.aDefinir) bts.push(`<button type="button" class="btn sm ghost" data-acao="ajustarData">Ajustar data</button>`);
     } else bts.push(`<button type="button" class="btn sm ghost" data-acao="desfazer">Desfazer recebimento</button>`);
     const dl = [];
     // pagamento programado: a data é a do portal da construtora, não a do cliente
@@ -998,7 +1025,7 @@ function painel(D){
   const parc = `<div><div class="rc-h3"><h3>Todas as parcelas</h3>${btProg}</div>${temProg ? (sc.list.every(x => x.boleto) ? '<p class="rc-prog-nota">Boletos da pagadoria: cada parcela espera o cliente pagar o boleto.</p>' : '<p class="rc-prog-nota">Datas e valores programados pela construtora (portal).</p>') : ''}<div class="tscroll"><table class="rc-parc"><thead><tr><th>Lançamento</th><th>Cliente</th><th>Repasse</th><th class="r">Comissão</th><th>Situação</th></tr></thead><tbody>`
     + v.itens.map(x => `<tr data-idx="${x.p.idx}" class="${x === it ? 'sel' : ''}"><td>${x.p.idx === 0 && !x.p.semEntrada ? 'Entrada' : esc(x.p.tipo)}</td><td>${x.p.programado && !x.p.boleto && x.p.idx > 0 ? '–' : dm(x.p.dataCliente)}</td><td>${x.p.pago ? dm(x.p.dataPago || x.p.dataCaixa) : dm(x.p.dataRecebimento)}</td><td class="r">${R2(x.p.comissao)}</td><td>${tagDe(x) === TAG_PROG ? TAG_PROG : `<span class="rc-tag ${x.b}"><i></i>${curtoB[x.b]}</span>`}</td></tr>`).join('')
     + `</tbody></table></div>${sc.restante > 0.005 && sc.semParcela ? `<p class="rc-resumo" style="margin-top:8px">Faltam ${R2(sc.restante)} sem parcela definida.</p>` : ''}</div>`;
-  const cobr = Object.entries(s.cobrancas || {}).map(([i, c]) => ({data: c.data || '', txt: `Cobrou o cliente pela ${i === '0' ? 'entrada' : 'parcela ' + i}`, quem: c.quem || ''}));
+  const cobr = Object.entries(s.cobrancas || {}).map(([i, c]) => ({data: c.data || '', txt: `Cobrou ${c.de === 'construtora' ? 'a construtora' : 'o cliente'} pela ${i === '0' ? 'entrada' : 'parcela ' + i}`, quem: c.quem || ''}));
   const cont = (Array.isArray(s.entradaContatos) ? s.entradaContatos : []).map(c => ({data: c.data || '', txt: 'Contato sobre a entrada', quem: c.quem || ''}));
   const hist = (Array.isArray(s.historico) ? s.historico : []).slice(-4).map(h => ({data: String(h.data || '').slice(0, 10), txt: h.acao || '', quem: h.quem || ''}));
   const ev = [...cobr, ...cont, ...hist].sort((a, b) => String(b.data).localeCompare(String(a.data))).slice(0, 8);
@@ -1016,6 +1043,7 @@ function fecharPainel(){
   document.removeEventListener('keydown', escPainel);
   const f = $('raCronoFundo'), p = $('raCronoPainel');
   if(f) f.remove(); if(p) p.remove();
+  if(C.volta){ const v = document.querySelector(C.volta); C.volta = null; if(v){ v.focus({preventScroll: true}); return; } }
   const el = $('raCrono'); if(!el) return;
   el.querySelectorAll('.rc-l.sel').forEach(x => x.classList.remove('sel'));
   // o foco volta para o nome do cliente que abriu o detalhe
@@ -1104,8 +1132,12 @@ function ligar(el){
 window.RadarCronograma = {
   desenhar(){ try{ desenhar(); }catch(e){ console.error(e); document.body.classList.remove('rc-ativo'); } },
   // abre a tela já numa situação (atalhos do painel inicial); extra.construtora deixa só essa construtora marcada
-  abrir(balde, extra){ limparFiltros(); Object.assign(C, {balde: balde || null, faixa: (extra && extra.faixa) || null, modo: (extra && extra.modo) || 'lista', periodo: (extra && extra.periodo) || ''}); if(extra && extra.construtora) C.construtoras.add(nz(extra.construtora)); const b = document.querySelector('#nav [data-v="installments"]'); if(b) b.click(); else desenhar(); },
+  abrir(balde, extra){ limparFiltros(); Object.assign(C, {balde: balde || null, faixa: (extra && extra.faixa) || null, modo: (extra && extra.modo) || 'lista', periodo: (extra && extra.periodo) || ''}); if(extra && extra.construtora) C.construtoras.add(nz(extra.construtora)); const t = telas(); if(t && t.ir) t.ir('installments'); else desenhar(); },
   abrirVenda(id, idx){ C.aberto = {id, idx: idx || 0}; desenhar(); },
+  // só o painel, por cima da tela em que se está; volta = o seletor que recebe o foco ao fechar
+  detalhe(id, idx, volta){ C.aberto = {id, idx: idx || 0}; C.volta = volta || null; repintar(); },
+  repintar,
+  cronograma: cronogramaConstrutora,
   estado: C
 };
 })();
