@@ -1,7 +1,7 @@
 /* Radar de Comissões · planilhas (25/12/2026)
    Duas planilhas, feitas na hora com o que está no Radar:
    1. o fechamento de uma construtora: o que o cliente já pagou e ela ainda não mandou, por projeto, com subtotal e total;
-   2. todas as comissões: resumo por construtora, fechamento da JRA, a receber, falta o cliente pagar e recebidas.
+   2. todas as comissões: resumo por construtora, fechamento da JRA, a receber, falta o cliente pagar, recebidas e programadas.
    A primeira parte só conta e monta o arquivo .xlsx (sem biblioteca, com as fórmulas já calculadas, para abrir no celular). A segunda é a
    folha de escolher. Valores de comissão cheia, antes de separar a parte do corretor. */
 (function(){
@@ -27,7 +27,7 @@ function grupo(cfg, nome){
 
 /* ---------- cada lançamento, num lugar só ----------
    recebida: já caiu. receber: o cliente pagou e a comissão não chegou (agora: atrasada, sem data ou prevista para os próximos 30 dias).
-   cliente: falta o cliente pagar. */
+   cliente: falta o cliente pagar. programado: a construtora informou uma previsão sem confirmação do cliente. */
 function linhas(vendas, motor, cfg, hoje){
   const fim = addD(hoje, HORIZONTE), prazo = (n => n >= 1 && n <= 60 ? n : 7)(Math.round(Number(cfg && cfg.prazoEntrada))), L = [];
   for(const s of vendas || []){
@@ -37,6 +37,10 @@ function linhas(vendas, motor, cfg, hoje){
       const com = cent(p.comissao), doCorretor = cent(p.corretor), x = {id: s.id, idx: p.idx, grupo: grupo(cfg, s.construtora), projeto: bonito(s.construtora) || 'Sem projeto', unidade: limpaUn(s.unidade, s.construtora), cliente: nomeDe(s.cliente), corretor: s.corretor || '',
         parcela: p.programado ? `${p.idx + 1}º pagamento` : p.idx === 0 && !p.semEntrada ? 'Entrada' : /^Parcela \d+$/.test(p.tipo) ? `${p.tipo.slice(8)}ª parcela` : p.tipo, comissao: com, doCorretor, fortal: cent(com - doCorretor), valorCliente: cent(p.valorCliente)};
       if(p.pago) Object.assign(x, {estado: 'recebida', sit: sc.distrato ? 'A venda virou distrato depois' : '', data: p.dataPago || '', repasse: doCorretor > 0.005 ? (p.repassado ? 'Feito' : 'Falta') : ''});
+      else if(p.status === 'programado'){
+        const data = p.dataRecebimento || '';
+        Object.assign(x, {estado:'programado', data, sit: !data || data < hoje ? 'Conferir repasse' : 'Repasse programado', tarde:false, agora:false});
+      }
       else if(p.clientePagou){
         const d = p.dataRecebimento || '', fin = !d && p.tipo === 'Financiamento', tarde = p.status === 'atrasado', perto = !!d && d <= fim;
         Object.assign(x, {estado: 'receber', data: d, pagouEm: p.dataClientePagou || '', tarde, agora: tarde || perto || (!d && !fin), sit: tarde ? `Atrasada ${pl(dias(d, hoje), 'dia', 'dias')}` : perto ? 'No prazo' : d ? 'Mais para a frente' : fin ? 'No financiamento' : 'Falta o cronograma'});
@@ -93,19 +97,20 @@ function livroTudo(L, hoje, hora){
   const W = [22, 20, 28, 17], aR = abaLista('A receber', 'A receber: o cliente já pagou', ['Construtora', 'Unidade', 'Cliente', 'Comissão>', 'Situação<', 'Previsto para|', 'Cliente pagou|', 'Parcela|', 'Corretor', 'Fortal>', 'Corretor recebe>'], rec, x => [...ini(x), sit(x), dt(x.data), dt(x.pagouEm), c(x.parcela, 'txC'), ...fim(x)], [...W, 20, 14, 14, 15, 18, 14, 16]);
   const aC = abaLista('Falta o cliente pagar', 'Falta o cliente pagar', ['Construtora', 'Unidade', 'Cliente', 'Comissão>', 'Vence em|', 'Situação<', 'Parcela|', 'Cliente paga>', 'Corretor<', 'Fortal>', 'Corretor recebe>'], cli, x => [...ini(x), dt(x.data), sit(x), c(x.parcela, 'txC'), c(x.valorCliente, 'dinZ'), ...fim(x, 'txI')], [...W, 13, 20, 15, 15, 18, 14, 16]);
   const aP = abaLista('Recebidas', 'Comissões já recebidas', ['Construtora', 'Unidade', 'Cliente', 'Comissão>', 'Recebida em|', 'Parcela|', 'Corretor', 'Fortal>', 'Corretor recebe>', 'Repasse ao corretor|', 'Observação'], cai, x => [...ini(x), dt(x.data), c(x.parcela, 'txC'), ...fim(x), c(x.repasse, x.repasse === 'Falta' ? 'alC' : 'txC'), c(x.sit, 'tx')], [...W, 14, 15, 18, 14, 16, 20, 25]);
+  const aG = abaLista('Programados', 'Repasses previstos pela construtora sem confirmação de pagamento do cliente', ['Construtora', 'Unidade', 'Cliente', 'Comissão>', 'Repasse previsto|', 'Situação<', 'Parcela|', 'Corretor', 'Fortal>', 'Corretor recebe>'], de('programado').sort(seg), x => [...ini(x), dt(x.data), sit(x), c(x.parcela, 'txC'), ...fim(x)], [...W, 18, 24, 15, 18, 14, 16]);
   // resumo: uma linha por construtora, com a JRA na frente
-  const gs = [...new Set(L.map(x => x.grupo))].map(g => { const xs = L.filter(x => x.grupo === g), v = f => S(xs.filter(f), x => x.comissao), a = v(x => x.estado === 'receber' && x.agora), f = v(x => x.estado === 'receber' && !x.agora), p = v(x => x.estado === 'cliente'), r = v(x => x.estado === 'recebida'); return {g, a, f, p, r, t: cent(a + f + p + r)}; })
+  const gs = [...new Set(L.map(x => x.grupo))].map(g => { const xs = L.filter(x => x.grupo === g), v = f => S(xs.filter(f), x => x.comissao), a = v(x => x.estado === 'receber' && x.agora), f = v(x => x.estado === 'receber' && !x.agora), p = v(x => x.estado === 'cliente'), r = v(x => x.estado === 'recebida'), prog = v(x => x.estado === 'programado'); return {g, a, f, p, r, prog, t: cent(a + f + p + r + prog)}; })
     .sort((a, b) => (b.g === 'JRA') - (a.g === 'JRA') || b.a - a.a || b.t - a.t);
-  const faixa = (aba, col, n) => `'${aba}'!$${col}$5:$${col}$${4 + n}`, FR = ['Mais para a frente', 'No financiamento'], i0 = 5, iF = Math.max(i0, i0 + gs.length - 1), rR = k => faixa('A receber', k, aR.n), rC = k => faixa('Falta o cliente pagar', k, aC.n), rP = k => faixa('Recebidas', k, aP.n);
-  const linha = (g, i) => { const k = i0 + i, frente = FR.map(s => `SUMIFS(${rR('D')},${rR('A')},$A${k},${rR('E')},"${s}")`).join('+'); return [c(g.g, 'tx'), c(g.a, 'dinZ', `SUMIFS(${rR('D')},${rR('A')},$A${k})-C${k}`), c(g.f, 'dinZ', frente), c(g.p, 'dinZ', `SUMIFS(${rC('D')},${rC('A')},$A${k})`), c(g.r, 'dinZ', `SUMIFS(${rP('D')},${rP('A')},$A${k})`), c(g.t, 'dinZ', `SUM(B${k}:E${k})`)]; };
-  const parte = (rot, campo, kR, kC, kP, e) => { const s = f => S(L.filter(f), x => x[campo]), v = [s(x => x.estado === 'receber' && x.agora), s(x => x.estado === 'receber' && !x.agora), s(x => x.estado === 'cliente'), s(x => x.estado === 'recebida')], k = iF + 2 + (campo === 'fortal' ? 0 : 1); return [c(rot, 'nada'), c(v[0], 'dinS', `SUM(${rR(kR)})-C${k}`), c(v[1], 'dinS', FR.map(z => `SUMIFS(${rR(kR)},${rR('E')},"${z}")`).join('+')), c(v[2], 'dinS', `SUM(${rC(kC)})`), c(v[3], 'dinS', `SUM(${rP(kP)})`), c(cent(v[0] + v[1] + v[2] + v[3]), 'dinS', `SUM(B${k}:E${k})`)]; };
-  const tot = k => S(gs, g => g[k]), falta = S(cai.filter(x => x.repasse === 'Falta'), x => x.doCorretor), linhasR = gs.length ? gs.map(linha) : [[c('Nenhuma comissão', 'tx'), ...[0, 0, 0, 0, 0].map(() => c(0, 'dinZ'))]];
-  const resumo = {nome: 'Resumo', larg: [28, 19, 20, 22, 21, 21], fixo: 4, deitada: true, linhas: [[c(`Comissões da Fortal, ${dmy(hoje)}`, 'titulo')], [c(`Comissão cheia, antes de separar a parte do corretor. Dados do Radar${hora ? ` às ${hora}` : ''}.`, 'sub')], [],
-    [c('Construtora', 'cab'), c('A receber agora', 'cabD'), c('Mais para a frente', 'cabD'), c('Falta o cliente pagar', 'cabD'), c('Já recebida', 'cabD'), c('Total', 'cabD')], ...linhasR,
-    [c('Total', 'tot'), ...['a', 'f', 'p', 'r', 't'].map((k, i) => c(tot(k), 'totD', `SUM(${LET(i + 1)}${i0}:${LET(i + 1)}${iF})`))],
-    parte('Fica com a Fortal', 'fortal', 'J', 'J', 'H'), parte('Vai para os corretores', 'doCorretor', 'K', 'K', 'I'), [], [c('Falta repassar a corretor', 'nada'), c(falta, 'dinS', `SUMIFS(${rP('I')},${rP('J')},"Falta")`)]]};
+  const faixa = (aba, col, n) => `'${aba}'!$${col}$5:$${col}$${4 + n}`, FR = ['Mais para a frente', 'No financiamento'], i0 = 5, iF = Math.max(i0, i0 + gs.length - 1), rR = k => faixa('A receber', k, aR.n), rC = k => faixa('Falta o cliente pagar', k, aC.n), rP = k => faixa('Recebidas', k, aP.n), rG = k => faixa('Programados', k, aG.n);
+  const linha = (g, i) => { const k = i0 + i, frente = FR.map(s => `SUMIFS(${rR('D')},${rR('A')},$A${k},${rR('E')},"${s}")`).join('+'); return [c(g.g, 'tx'), c(g.a, 'dinZ', `SUMIFS(${rR('D')},${rR('A')},$A${k})-C${k}`), c(g.f, 'dinZ', frente), c(g.p, 'dinZ', `SUMIFS(${rC('D')},${rC('A')},$A${k})`), c(g.r, 'dinZ', `SUMIFS(${rP('D')},${rP('A')},$A${k})`), c(g.prog, 'dinZ', `SUMIFS(${rG('D')},${rG('A')},$A${k})`), c(g.t, 'dinZ', `SUM(B${k}:F${k})`)]; };
+  const parte = (rot, campo, kR, kC, kP, kG) => { const s = f => S(L.filter(f), x => x[campo]), v = [s(x => x.estado === 'receber' && x.agora), s(x => x.estado === 'receber' && !x.agora), s(x => x.estado === 'cliente'), s(x => x.estado === 'recebida'), s(x => x.estado === 'programado')], k = iF + 2 + (campo === 'fortal' ? 0 : 1); return [c(rot, 'nada'), c(v[0], 'dinS', `SUM(${rR(kR)})-C${k}`), c(v[1], 'dinS', FR.map(z => `SUMIFS(${rR(kR)},${rR('E')},"${z}")`).join('+')), c(v[2], 'dinS', `SUM(${rC(kC)})`), c(v[3], 'dinS', `SUM(${rP(kP)})`), c(v[4], 'dinS', `SUM(${rG(kG)})`), c(S(v, n => n), 'dinS', `SUM(B${k}:F${k})`)]; };
+  const tot = k => S(gs, g => g[k]), falta = S(cai.filter(x => x.repasse === 'Falta'), x => x.doCorretor), linhasR = gs.length ? gs.map(linha) : [[c('Nenhuma comissão', 'tx'), ...[0, 0, 0, 0, 0, 0].map(() => c(0, 'dinZ'))]];
+  const resumo = {nome: 'Resumo', larg: [28, 19, 20, 22, 21, 20, 21], fixo: 4, deitada: true, linhas: [[c(`Comissões da Fortal, ${dmy(hoje)}`, 'titulo')], [c(`Comissão cheia, antes de separar a parte do corretor. Dados do Radar${hora ? ` às ${hora}` : ''}.`, 'sub')], [],
+    [c('Construtora', 'cab'), c('A receber agora', 'cabD'), c('Mais para a frente', 'cabD'), c('Falta o cliente pagar', 'cabD'), c('Já recebida', 'cabD'), c('Programados', 'cabD'), c('Total', 'cabD')], ...linhasR,
+    [c('Total', 'tot'), ...['a', 'f', 'p', 'r', 'prog', 't'].map((k, i) => c(tot(k), 'totD', `SUM(${LET(i + 1)}${i0}:${LET(i + 1)}${iF})`))],
+    parte('Fica com a Fortal', 'fortal', 'J', 'J', 'H', 'I'), parte('Vai para os corretores', 'doCorretor', 'K', 'K', 'I', 'J'), [], [c('Falta repassar a corretor', 'nada'), c(falta, 'dinS', `SUMIFS(${rP('I')},${rP('J')},"Falta")`)]]};
   const J = fechamentos(L).find(x => x.grupo === 'JRA');
-  return {arquivo: `Comissões da Fortal ${dmy(hoje, '-')}.xlsx`, abas: [resumo, abaFechamento('JRA', J ? J.linhas : [], hoje), aR, aC, aP]};
+  return {arquivo: `Comissões da Fortal ${dmy(hoje, '-')}.xlsx`, abas: [resumo, abaFechamento('JRA', J ? J.linhas : [], hoje), aR, aC, aP, aG]};
 }
 const semBarra = t => String(t).replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
 const livroFechamento = (g, L, hoje) => ({arquivo: `Fechamento ${semBarra(g)} ${dmy(hoje, '-')}.xlsx`, abas: [abaFechamento(g, L, hoje)]});
@@ -222,7 +227,7 @@ function pintar(){
   const el = $('plFolha'); if(!el) return; const c = el.querySelector('.pl-corpo'), y = c ? c.scrollTop : 0, a = document.activeElement, foco = a && el.contains(a) ? ['data-linha', 'data-g', 'data-planilha', 'data-texto', 'data-tudo', 'data-fechar'].filter(k => a.hasAttribute(k)).map(k => `[${k}="${String(a.getAttribute(k)).replace(/["\\]/g, '\\$&')}"]`)[0] : '';
   const f = U.fs.find(x => x.grupo === U.aberto);
   el.innerHTML = '<header class="pl-cab"><h2 id="plTit" tabindex="-1">Planilhas</h2><button class="ra-x" type="button" data-fechar aria-label="Fechar">×</button></header><div class="pl-corpo">'
-    + `<section class="pl-sec pl-tudo"><div><h3>Todas as comissões</h3><p class="por">Resumo, JRA, a receber, falta o cliente pagar e recebidas</p></div><button type="button" class="pl-bt" data-tudo>${toque() ? 'Mandar' : 'Baixar'}</button>${aviso('tudo')}</section>`
+    + `<section class="pl-sec pl-tudo"><div><h3>Todas as comissões</h3><p class="por">Resumo, JRA, a receber, parcelas de clientes, recebidas e programados</p></div><button type="button" class="pl-bt" data-tudo>${toque() ? 'Mandar' : 'Baixar'}</button>${aviso('tudo')}</section>`
     + `<section class="pl-sec"><h3>Fechamento da construtora</h3><p class="por">${U.fs.length ? 'O que o cliente já pagou e ela ainda não mandou. Desmarque o que não vai agora.' : 'Nenhuma construtora deve comissão agora.'}</p><ul>${U.fs.map(bloco).join('')}</ul></section></div>${f ? pe(f) : ''}`;
   el.querySelector('.pl-corpo').scrollTop = y; if(foco){ const b = el.querySelector(foco); if(b) b.focus({preventScroll: true}); }
 }

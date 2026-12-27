@@ -257,6 +257,25 @@ body.ini-ativo:not(.ini-ind) #sec-overview > .in-aberto{display:none!important}
 .cel .in-blocos .l2{display:flex;justify-content:space-between;gap:12px;align-items:flex-end;margin-top:2px}
 #raResumo.cel .in-ab{min-height:44px;min-width:58px;justify-content:flex-end;margin:-10px 0}
 .in-ab{color:var(--ouro-t);font-weight:600;display:inline-flex;align-items:center;min-height:30px}
+#raResumo .in-cal{display:inline-flex;flex-wrap:nowrap;align-items:center;gap:5px;max-width:100%;margin:0}
+#raResumo .in-cal :is(button,select){height:39px;border:1px solid var(--fio);border-radius:9px;background:var(--piso);font:600 14px var(--letra);color:var(--tx);min-width:0}
+#raResumo .in-cal button{width:36px}
+#raResumo .in-cal select{padding:0 7px}
+#raResumo .in-cal [data-in-mes]{width:124px}
+#raResumo .in-cal [data-in-ano]{width:82px}
+#raResumo .in-cal :is(button,select):hover{border-color:var(--fio2)}
+#raResumo .in-dias[data-sem-movimento]{background:repeating-linear-gradient(0deg,transparent,transparent 33%,var(--fio) calc(33% + 1px))}
+#raResumo .in-dias[data-sem-movimento]::before{content:attr(data-sem-movimento);position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:max-content;max-width:88%;pointer-events:none;text-align:center;color:var(--tx2);font:500 14px/1.4 var(--letra);background:var(--piso);padding:8px 13px;border-radius:9px}
+#raResumo.cel .in-cal{margin:0 0 5px}
+#raResumo.cel .in-cal :is(button,select){height:42px}
+#raResumo.cel .in-heroi .in-rot[data-mes-da-conta]{font:600 15px/1.2 var(--letra)}
+@media(max-width:390px){#raResumo.cel .in-heroi .in-grande{font-size:clamp(36px,12.5vw,52px)}}
+@media(max-width:369px){
+  #raResumo.cel .in-topo{padding-inline:10px;gap:4px}
+  #raResumo.cel .in-seg button{padding-inline:8px;font-size:14px}
+  #raResumo.cel .in-seg button[aria-current]::after{left:8px;right:8px}
+}
+@media(max-width:345px){#raResumo .in-cal{gap:3px}#raResumo .in-cal select{padding:0 3px}}
 /* as janelas acendem uma vez, quando a tela abre */
 @keyframes in-acende{from{opacity:.08}}
 .acende .in-alto .jan,.acende .in-ceu .jan,.acende .in-obra .jan{animation:in-acende .5s cubic-bezier(.2,.7,.3,1) both}
@@ -273,29 +292,42 @@ let B = null, ultimoHtml = '', primeira = true, copiou = '';
 // junta as contas uma vez por atualização dos dados; mexer na tela não refaz conta de venda
 function juntar(t){
   const hoje = t.hoje(), L = C.lancamentos(t), h = hoje.slice(0, 7);
-  B = {t, hoje, h, L, anos: C.anos(t), aberto: C.emAberto(t, L), faixa: C.faixa(L), prazos: C.prazos(t), vista: C.vista(t, hoje), porAno: {}, radar: {}, ger: {}, ext: {}, mes: {},
+  B = {t, hoje, h, L, anos: C.anos(t,L), aberto: C.emAberto(t, L), faixa: C.faixa(L), prazos: C.prazos(t), vista: {}, porAno: {}, radar: {}, ger: {}, ext: {}, mes: {},
     atr: L.filter(x => !x.p.pago && x.p.status === 'atrasado').sort((a, b) => b.p.comissao - a.p.comissao || a.p.dataRecebimento.localeCompare(b.p.dataRecebimento))};
-  // na virada do mês, quem estava no mês corrente vai para o novo
-  if(!E.k || E.k === E.h) E.k = h;
-  if(!E.ano || !B.anos.includes(E.ano) || (E.h && E.h.slice(0, 4) !== h.slice(0, 4) && E.ano === +E.h.slice(0, 4))){ E.ano = B.anos[0]; E.tor = -1; }
+  if(!E.k || E.k === E.h || !B.anos.includes(E.ano)) escolher(h);
   E.h = h;
+}
+// Um único mês governa a torre, o quadro mensal e a tabela anual.
+// Ao abrir as análises, a visão executiva fornece o período sem receber um evento de volta.
+function escolher(k, publicar = false){
+  if(!B || !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(k) || !B.anos.includes(+k.slice(0, 4))) return;
+  if(E.k !== k){
+    E.k = k; E.ano = +k.slice(0, 4); E.tor = +k.slice(5) - 1; E.dia = 0; E.lista = ''; E.vm = k;
+  }
+  if(publicar){
+    window.FortalExecutivo?.periodo?.(k);
+    pintar();
+    if(E.dt) B.t.atualizarDetalhes?.();
+  }
 }
 const cache = (o, k, f) => k in o ? o[k] : (o[k] = f());
 const mesDe = k => C.mesDe(k, B.hoje), doMes = M => cache(B.mes, M.k, () => C.doMes(B.L, M, B.hoje));
 const anoDe = y => cache(B.porAno, y, () => { const M = C.caixa().M; return C.porAno(B.t, y, M && M.ultimoDia); });
 const gerDe = y => cache(B.ger, y, () => C.geradaAno(B.t, y)), radarDe = y => cache(B.radar, y, () => C.anoRadar(B.L, y));
 const extDe = y => cache(B.ext, y, () => { const M = C.caixa().M; if(!M) return null; try{ return C.extrato(M, y); }catch(e){ console.error(e); return null; } });
-// o prédio aceso quando a tela abre: o mês corrente, ou o último com venda num ano que passou
-const torre = () => { if(E.tor >= 0) return E.tor; if(E.ano === +B.h.slice(0, 4)) return +B.h.slice(5, 7) - 1; const m = anoDe(E.ano).mes; for(let i = 11; i >= 0; i--) if(m[i].n) return i; return 11; };
+const torre = () => E.tor;
 
 /* ---------- peças ---------- */
 const seta = (dir, attr, rot, some) => `<button type="button" class="in-passa" ${attr} aria-label="${rot}"${some ? ' disabled' : ''}><svg width="9" height="15" viewBox="0 0 9 15" aria-hidden="true"><path d="${dir < 0 ? 'M8 1L1.5 7.5L8 14' : 'M1 1L7.5 7.5L1 14'}" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button>`;
 const legenda = extra => `<div class="in-leg"><span><i class="in-jn o"></i>Entrou, da Fortal</span><span><i class="in-jn f"></i>Entrou, do corretor</span><span><i class="in-jn a"></i>Atrasada</span><span><i class="in-jn d"></i>Falta entrar</span>${extra || ''}</div>`;
 const quando = d => { const x = pd(d); return x ? `${SEM[x.getDay()]} ${dm(d)}` : ''; };
 const abrir = x => `<button type="button" class="in-ab" data-ir="venda:${esc(x.s.id)}:${x.p.idx}" aria-label="Abrir a venda de ${esc(x.s.cliente || 'cliente')}">Abrir</button>`;
-// meses que dá para ver na conta: do primeiro recebimento com data até três meses à frente
-function limites(){ let a = B.h; for(const {p} of B.L) if(p.pago && p.dataPago && p.dataPago.slice(0, 7) < a) a = p.dataPago.slice(0, 7); return [a, C.somaMes(B.h, 3)]; }
-function passosMes(){ const [a, b] = limites(), M = mesDe(E.k); return `<span class="in-setas">${seta(-1, 'data-passo-mes="-1"', 'Mês anterior', M.k <= a)}${seta(1, 'data-passo-mes="1"', 'Próximo mês', M.k >= b)}</span>`; }
+function limites(){ return [B.anos[B.anos.length-1]+'-01', B.anos[0]+'-12']; }
+function passosMes(){
+  const [a,b] = limites();
+  const op = (v,r,k) => `<option value="${v}"${+v === +k ? ' selected':''}>${r}</option>`;
+  return `<span class="in-setas in-cal">${seta(-1, 'data-passo-mes="-1"', 'Mês anterior', E.k <= a)}<select data-in-mes aria-label="Mês da análise">${MESES.map((m,i)=>op(i+1,cap(m),E.tor+1)).join('')}</select><select data-in-ano aria-label="Ano da análise">${B.anos.map(y=>op(y,y,E.ano)).join('')}</select>${seta(1, 'data-passo-mes="1"', 'Próximo mês', E.k >= b)}</span>`;
+}
 
 // o prédio do mês: uma janela por pagamento. `teto` segura a altura para a grua não encostar no número
 function obraDoMes(D, {alto, x = null, larg = 390, teto}){
@@ -338,7 +370,7 @@ function falas(M, D){
   if(M.atual) return {titulo: `Na conta da Fortal em ${M.nome}`, cab: `${cap(M.nome)} na conta`, um: 'Já entrou para a Fortal', falta: 'Falta entrar',
     faltaS: atrasoEmp > .5 ? [`${R0(atrasoEmp)} já ${D.certo.filter(x => x.p.dataRecebimento < B.hoje).length === 1 ? 'atrasou' : 'atrasaram'}`, 'al'] : [D.certo.length ? 'Tudo dentro do prazo' : 'Nada certo por receber', ''], pode: `se os clientes pagarem as entradas até ${dm(M.fim)}`};
   if(M.passou) return {titulo: `Entrou para a Fortal em ${M.nome}`, cab: M.titulo, um: 'Entrou para a Fortal', falta: 'Ficou para trás',
-    faltaS: D.certo.length ? [`${pl(D.certo.length, 'pagamento ainda não entrou', 'pagamentos ainda não entraram')}`, 'al'] : ['Tudo o que era certo entrou', ''], pode: `se os clientes pagarem as entradas de ${M.nome}`};
+    faltaS: D.certo.length ? [`${pl(D.certo.length, 'pagamento ainda não entrou', 'pagamentos ainda não entraram')}`, 'al'] : [D.entrou.length ? 'Tudo o que era certo entrou' : 'Sem repasses confirmados no mês', ''], pode: `se os clientes pagarem as entradas de ${M.nome}`};
   return {titulo: `Certo para ${M.nome}`, cab: M.titulo, um: 'Já entrou para a Fortal', falta: `Certo para ${M.nome}`, faltaS: [D.certo.length ? 'O cliente já pagou, falta a construtora' : 'Nada certo ainda para o mês', ''], pode: `se os clientes pagarem as entradas de ${M.nome}`};
 }
 const legendaObra = (o, M) => !o.total ? `Nenhum pagamento ${M.passou ? 'entrou' : 'certo'} em ${M.nome}${M.passou ? '' : ' ainda'}.` : `Cada janela é um pagamento do mês. ${o.nE && o.nE === o.total ? (o.total === 1 ? 'A única acendeu.' : `Todas as ${o.total} acenderam.`) : o.nE ? `Das ${o.total}, ${o.nE === 1 ? '1 já acendeu' : `${o.nE} já acenderam`}${o.nA ? ` e ${o.nA === 1 ? '1 está atrasada' : `${o.nA} estão atrasadas`}` : ''}.` : `${o.total === 1 ? 'É 1' : `São ${o.total}`}${o.nA ? `, com ${o.nA === 1 ? '1 atrasada' : `${o.nA} atrasadas`}` : ', nenhuma acesa ainda'}.`}`;
@@ -377,14 +409,16 @@ function avisos(){
 }
 function porDentro(M, D){
   const dom = domingo(B.hoje), sem = B.L.filter(x => !x.p.pago && !['atrasado', 'cliente', 'aguardando'].includes(x.p.status) && x.p.dataRecebimento && x.p.dataRecebimento >= B.hoje && x.p.dataRecebimento <= dom);
+  const progSemana = sem.filter(x => x.p.status === 'programado');
   const V = M.atual || M.passou ? C.vendasDe(B.t, `${M.k}-01`, M.atual ? B.hoje : M.fim) : null, cel = CEL.matches;
   const l = (card, rot, v, s, q) => `<li><button type="button" class="in-lin" data-card="${card}" data-ver="${card}" aria-expanded="${E.lista === card}"${q ? '' : ' disabled'}><span class="q"><b>${rot}</b><span>${s}</span></span><span class="vl"><span class="v">${v}</span>${q ? `<small class="ou">${E.lista === card ? 'Fechar' : 'Ver a lista'}</small>` : ''}</span></button>${cel && E.lista === card ? lista(M, D) : ''}</li>`;
   const noCrm = M.atual ? esperandoNoCrm(M.k) : null;
   return `<section class="in-sec" data-bloco="dentro"><div class="in-cab"><h2>Por dentro de ${M.nome}</h2></div><ul>`
     + l('cor', 'Vai para os corretores', R0(D.cor), D.porCor.length ? `${pl(D.porCor.length, 'corretor recebe', 'corretores recebem')} do que falta entrar` : 'Nenhum corretor recebe ainda', D.certo.filter(x => x.p.corretor > .005).length)
+    + (D.programados.length ? l('prog', 'Repasses previstos no cronograma', R0(D.progCom), `${pl(D.programados.length, 'repasse', 'repasses')} sem confirmação de pagamento do cliente · ${R0(D.progEmp)} para a Fortal`, D.programados.length) : '')
     + l('parc', 'Parcelas dos clientes em aberto', R0(D.parcCli), D.parc.length ? `${pl(D.parc.length, 'parcela', 'parcelas')}, ${D.parc.length === 1 ? 'gera' : 'geram'} ${R0(D.parcCom)} de comissão` : 'Nenhuma parcela em aberto', D.parc.length)
     + l('ent', 'Entradas dos clientes em aberto', R0(D.entCli), D.ent.length ? `${pl(D.ent.length, 'entrada', 'entradas')}, ${D.ent.length === 1 ? 'libera' : 'liberam'} ${R0(D.entCom)} de comissão` : `Nenhuma entrada vence ${M.atual ? 'até o fim do mês' : 'no mês'}`, D.ent.length)
-    + (M.atual ? `<li><button type="button" class="in-lin" data-ir="semana"><span class="q"><b>Esta semana, até ${dm(dom)}</b><span>${sem.length ? pl(sem.length, 'pagamento previsto', 'pagamentos previstos') : 'Nada previsto até lá'}</span></span><span class="vl"><span class="v">${R0(S(sem, x => x.p.comissao))}</span></span></button></li>` : '')
+    + (M.atual ? `<li><button type="button" class="in-lin" data-ir="semana"><span class="q"><b>Esta semana, até ${dm(dom)}</b><span>${sem.length ? pl(sem.length, 'pagamento previsto', 'pagamentos previstos') : 'Nada previsto até lá'}${progSemana.length ? ` · ${R0(S(progSemana, x=>x.p.comissao))} no cronograma sem confirmação` : ''}</span></span><span class="vl"><span class="v">${R0(S(sem, x => x.p.comissao))}</span></span></button></li>` : '')
     + (V ? `<li><button type="button" class="in-lin" data-ir="vendas" data-vendas="${V.n}"><span class="q"><b>${pl(V.n, 'venda', 'vendas')} ${M.atual ? `em ${M.nome}, até hoje` : `em ${M.nome}`}</b><span>VGV de ${mi(V.vgv)}${V.dn ? `, ${pl(V.dn, 'distrato', 'distratos')} fora` : ''}${noCrm && noCrm.n ? `.<br>Mais ${noCrm.n} no CRM por lançar, ${mi(noCrm.vgv).replace(/ /g, ' ')}` : ''}</span></span><span class="vl"><span class="v">${R0(V.com)}</span><small>${R0(V.emp)} da Fortal</small></span></button></li>` : '') + '</ul></section>';
 }
 const textoDia = (M, d, o) => { const x = new Date(M.ano, M.mm - 1, d); return `${cap(SEMANA[x.getDay()].toLowerCase())}, ${d}/${M.mm}: ` + (o.e + o.a + o.p ? [o.e ? `entrou ${R0(o.e)}` : '', o.a ? `atrasado ${R0(o.a)}` : '', o.p ? `no prazo ${R0(o.p)}` : ''].filter(Boolean).join(', ') : 'nada'); };
@@ -395,10 +429,10 @@ function diaADia(M, D){
   const and = Math.max(1, Math.ceil(Math.max(1, Math.round(mx / vale)) / 2)), h = Math.max(4, Math.min(CEL.matches ? 12 : 9, (altura / esc_ - 2 * g) / and - g));
   const col = d => { const q = o(d); if(!tot(d)) return '<u></u>'; const n = Math.max(1, Math.round(tot(d) / vale)); let e = Math.round(q.e / vale), a = Math.round(q.a / vale); if(q.a > .5 && !a) a = 1; if(q.e > .5 && !e) e = 1; const p = q.p > .5 ? Math.max(1, n - e - a) : 0, r = P.predio({x: 0, yb: 200, cols: 2, grupos: [['ouro', e], ['atraso', a], ['apagada', p]], w, h, gx: g, gy: g, pad: g}); return `<svg viewBox="0 ${r.topo.toFixed(1)} ${r.larg.toFixed(1)} ${(200 - r.topo).toFixed(1)}" aria-hidden="true">${r.svg}</svg>`; };
   const tE = S(ds, d => o(d).e), tA = S(ds, d => o(d).a), tP = S(ds, d => o(d).p), sel = E.dia && E.dia <= M.dias ? E.dia : 0;
-  const txt = sel ? textoDia(M, sel, o(sel)) : `No mês: entrou ${R0(tE)}${tA ? `, atrasado ${R0(tA)}` : ''}${tP ? `, no prazo ${R0(tP)}` : ''}.`;
+  const txt = sel ? textoDia(M, sel, o(sel)) : `Recebido ${R0(tE)}${tA ? ` · Em atraso ${R0(tA)}` : ''}${tP ? ` · No prazo ${R0(tP)}` : ''}`;
   const marca = d => d === hj ? 'hoje' : d === 1 || d % 5 === 0 && Math.abs(d - hj) > 2 && d <= M.dias ? d : '';
-  return `<section class="in-sec" data-bloco="dias"><div class="in-cab"><h2>Dia a dia</h2><span class="t3" style="font-size:13.5px">comissão total, cada janela vale ${valeR(vale)}</span></div>`
-    + `<div class="in-dias" role="slider" tabindex="0" aria-label="Dia de ${M.nome}" aria-valuemin="1" aria-valuemax="${M.dias}" aria-valuenow="${sel || hj || 1}" aria-valuetext="${esc(txt)}">${ds.map(d => `<i data-dia="${d}" data-e="${o(d).e.toFixed(2)}" data-a="${o(d).a.toFixed(2)}" data-p="${o(d).p.toFixed(2)}" data-on="${sel === d ? 1 : 0}">${col(d)}</i>`).join('')}</div>`
+  return `<section class="in-sec" data-bloco="dias"><div class="in-cab"><h2>Dia a dia · ${M.rot}</h2><span class="t3" style="font-size:13.5px">${mx > 0 ? `Comissão bruta · ${valeR(vale)} por janela` : "Comissão bruta"}</span></div>`
+    + `<div class="in-dias" ${mx > 0 ? "" : `data-sem-movimento="Sem recebimentos ou repasses confirmados em ${M.nome} de ${M.ano}"`} role="slider" tabindex="0" aria-label="Dia de ${M.nome}" aria-valuemin="1" aria-valuemax="${M.dias}" aria-valuenow="${sel || hj || 1}" aria-valuetext="${esc(txt)}">${ds.map(d => `<i data-dia="${d}" data-e="${o(d).e.toFixed(2)}" data-a="${o(d).a.toFixed(2)}" data-p="${o(d).p.toFixed(2)}" data-on="${sel === d ? 1 : 0}">${col(d)}</i>`).join('')}</div>`
     + `<div class="in-reg" aria-hidden="true">${ds.map(d => `<span${d === hj ? ' class="hoje"' : ''}>${marca(d)}</span>`).join('')}</div><p class="in-diz" aria-live="polite">${txt}${sel ? '' : ' Passe o dedo ou o mouse nos dias.'}</p></section>`;
 }
 // a lista por trás de cada número, com o "Abrir" que leva para a venda
@@ -407,6 +441,12 @@ function lista(M, D){
   const prazo = x => { const d = x.p.dataRecebimento; if(d < B.hoje) return `<span class="in-tag al">${pl(dias(d, B.hoje), 'dia', 'dias')} de atraso</span>`; if(d === B.hoje) return '<span class="in-tag hj">prazo hoje</span>'; const m = B.t.motor; return `<span class="in-tag">${esc(x.p.programado ? 'cronograma' : m.regra && m.textoRegra ? m.textoRegra(m.regra(x.s.construtora)).toLowerCase() : '')}</span>`; };
   if(c === 'entrou'){ tit = `O que entrou em ${M.nome}`; sub = 'Do mais recente para o mais antigo. Da Fortal: já sem a parte do corretor.'; xs = D.entrou; dt = x => x.p.dataPago; rot = 'Entrou em'; }
   else if(c === 'emp'){ tit = M.atual ? `O que falta entrar em ${M.nome}` : M.passou ? `O que ficou para trás em ${M.nome}` : `Certo para ${M.nome}`; sub = `O cliente já pagou e a construtora ainda não.${D.antes.length ? ' Os primeiros são atrasados de meses anteriores.' : ''}`; xs = D.certo; dt = x => x.p.dataRecebimento; tag = prazo; }
+  else if(c === 'prog'){
+    tit = `Repasses previstos em ${M.nome} de ${M.ano}`;
+    sub = 'A data é uma previsão da construtora. A entrada paga não confirma as demais parcelas do cliente nem o recebimento da comissão.';
+    xs = D.programados; dt = x => x.p.dataRecebimento; rot = 'Previsão';
+    tag = x => dt(x) < B.hoje ? '<span class="in-tag">conferir previsão</span>' : '<span class="in-tag">programado</span>';
+  }
   else if(c === 'atr'){ tit = 'Atrasado hoje pelas construtoras'; sub = 'O cliente já pagou, o prazo da construtora passou e a comissão não entrou.'; xs = B.atr.slice().sort(porData); dt = x => x.p.dataRecebimento; tag = prazo; bt = '<button type="button" class="in-liga" data-ir="atrasado">Ver em Recebimentos</button>'; }
   else if(c === 'cor'){ tit = `Quanto cada corretor recebe em ${M.nome}`; sub = D.porCor.map(([n, v]) => `${esc(n)} ${R0(v)}`).join(', ') + '.'; xs = D.certo.filter(x => x.p.corretor > .005).sort((a, b) => String(a.s.corretor).localeCompare(String(b.s.corretor)) || porData(a, b)); dt = x => x.p.dataRecebimento; tag = prazo; c2 = 'Do corretor'; v2 = x => x.p.corretor; }
   else if(c === 'parc' || c === 'ent'){ const p = c === 'parc'; tit = p ? `Parcelas dos clientes em ${M.nome}` : `Entradas dos clientes em ${M.nome}`; sub = p ? 'Ainda sem pagamento confirmado. Quando o cliente pagar, a comissão passa para "Falta entrar".' : 'A comissão de cada venda só anda quando o cliente paga a entrada.'; xs = p ? D.parc : D.ent; dt = p ? x => x.p.dataCliente : x => x.s.dataEntrada; tag = x => dt(x) < B.hoje ? '<span class="in-tag al">vencida</span>' : ''; rot = 'Vence em'; c1 = p ? 'Parcela' : 'Entrada'; v1 = x => x.p.valorCliente; c2 = p ? 'Comissão' : 'Libera'; v2 = x => x.p.comissao; bt = `<button type="button" class="in-liga" data-ir="${p ? 'cliente' : 'aguardando'}">Ver em Recebimentos</button>`; }
@@ -419,18 +459,23 @@ function lista(M, D){
 
 /* ---------- construtoras ---------- */
 function construtoras(){
-  const m = B.t.motor, prazo = nome => m.regra && m.textoRegra ? m.textoRegra(m.regra(nome)) : '', G = new Map(), de = nome => { const k = nz(nome); if(!G.has(k)) G.set(k, {nome, v: 0, atr: null, cos: null}); return G.get(k); };
-  B.faixa.forEach(f => { de(f.nome).v = f.v; }); B.prazos.atrasando.forEach(a => { de(a.nome).atr = a; }); B.prazos.costume.forEach(c => { de(c.nome).cos = c; });
+  const m = B.t.motor, prazo = nome => m.regra && m.textoRegra ? m.textoRegra(m.regra(nome)) : '', G = new Map(), de = nome => { const k = nz(nome); if(!G.has(k)) G.set(k, {nome, v: 0, prog: 0, atr: null, cos: null}); return G.get(k); };
+  B.faixa.forEach(f => { const g = de(f.nome); g.v = f.v; g.prog = f.prog; }); B.prazos.atrasando.forEach(a => { de(a.nome).atr = a; }); B.prazos.costume.forEach(c => { de(c.nome).cos = c; });
   const xs = [...G.values()].sort((a, b) => b.v - a.v || (b.cos ? b.cos.n : 0) - (a.cos ? a.cos.n : 0)), q = CEL.matches ? 5 : 8, mais = E.mais.cons, ys = mais ? xs : xs.slice(0, q), mx = Math.max(1, ...xs.map(x => x.v)), vale = [2000, 5000, 10000, 20000, 50000].find(v => mx / v <= (CEL.matches ? 26 : 30)) || 100000;
-  if(!xs.length) return `<section class="in-sec in-larga" data-bloco="construtoras"><div class="in-cab"><h2>Quem deve à Fortal</h2></div><p class="in-vazio">Nada a receber das construtoras.</p></section>`;
-  const dado = x => `data-cons="${esc(x.nome)}" data-falta="${x.v.toFixed(2)}" data-atr-n="${x.atr ? x.atr.n : 0}" data-atr-v="${x.atr ? x.atr.v.toFixed(2) : '0.00'}" data-atr-dias="${x.atr ? x.atr.dias : 0}"${x.cos ? ` data-metade="${x.cos.metade}" data-ate7="${x.cos.ate7}" data-n="${x.cos.n}"` : ''}`;
-  const sit = x => { const t = x.atr ? `${pl(x.atr.n, 'atrasado', 'atrasados')}, ${R0(x.atr.v)}, até ${pl(x.atr.dias, 'dia', 'dias')}` : ''; return !t ? x.v ? 'Em dia' : 'Nada a receber' : CEL.matches ? `<span class="al">${t}</span>` : `<button type="button" class="al" data-ir="atr:${esc(x.nome)}">${t}</button>`; };
+  if(!xs.length) return `<section class="in-sec in-larga" data-bloco="construtoras"><div class="in-cab"><h2>Construtoras · posição atual</h2></div><p class="in-vazio">Nada a receber das construtoras.</p></section>`;
+  const dado = x => `data-cons="${esc(x.nome)}" data-falta="${x.v.toFixed(2)}" data-programado="${x.prog.toFixed(2)}" data-atr-n="${x.atr ? x.atr.n : 0}" data-atr-v="${x.atr ? x.atr.v.toFixed(2) : '0.00'}" data-atr-dias="${x.atr ? x.atr.dias : 0}"${x.cos ? ` data-metade="${x.cos.metade}" data-ate7="${x.cos.ate7}" data-n="${x.cos.n}"` : ''}`;
+  const sit = x => {
+    const t = x.atr ? `${pl(x.atr.n, 'atrasado', 'atrasados')}, ${R0(x.atr.v)}, até ${pl(x.atr.dias, 'dia', 'dias')}` : '';
+    const atraso = !t ? '' : CEL.matches ? `<span class="al">${t}</span>` : `<button type="button" class="al" data-ir="atr:${esc(x.nome)}">${t}</button>`;
+    const prog = x.prog ? `<span class="t2">${R0(x.prog)} previstos sem confirmação</span>` : '';
+    return atraso || prog ? [atraso,prog].filter(Boolean).join('<br>') : x.v ? 'Sem atraso confirmado' : 'Nada a receber';
+  };
   const jan = x => x.v ? P.tira([['atraso', x.atr ? x.atr.v : 0], ['apagada', x.v - (x.atr ? x.atr.v : 0)]], vale) : '';
   const costuma = x => x.cos ? `${pl(x.cos.metade, 'dia', 'dias')}` : '';
   const corpo = CEL.matches
     ? `<ul>${ys.map(x => `<li ${dado(x)}><button type="button" class="in-lin" data-ir="${x.atr ? 'atr' : 'cons'}:${esc(x.nome)}" style="align-items:flex-start"><span class="q"><b>${esc(bonito(x.nome))}</b><span>${sit(x)}</span><span>${x.cos ? `Costuma pagar em ${costuma(x)}, ${x.cos.ate7}% em até 7` : 'Sem pagamento recente'}. Prazo: ${esc(prazo(x.nome).toLowerCase())}</span></span><span class="vl"><span class="v">${R0(x.v)}</span></span></button></li>`).join('')}</ul>`
     : `<div class="in-rola"><table class="in-lista in-cons"><thead><tr><th scope="col">Construtora</th><th scope="col" colspan="2">Falta receber</th><th scope="col">Situação</th><th scope="col">Costuma pagar em</th><th scope="col">Em até 7 dias</th><th scope="col">Prazo</th></tr></thead><tbody>${ys.map(x => `<tr ${dado(x)}><td class="cl"><button type="button" data-ir="cons:${esc(x.nome)}" style="font-weight:600">${esc(bonito(x.nome))}</button></td><td>${jan(x)}</td><td class="r v">${R0(x.v)}</td><td class="st">${sit(x)}</td><td>${costuma(x) || '<span class="t3">sem dado</span>'}</td><td>${x.cos ? `${x.cos.ate7}%<span class="t3"> de ${x.cos.n.toLocaleString('pt-BR')}</span>` : ''}</td><td class="t2">${esc(prazo(x.nome))}</td></tr>`).join('')}</tbody></table></div>`;
-  return `<section class="in-sec in-larga" data-bloco="construtoras"><div class="in-cab"><h2>Quem deve à Fortal</h2><span class="t3" style="font-size:14px">${pl(B.faixa.length, 'construtora', 'construtoras')}, ${R0(S(B.faixa, x => x.v))}${CEL.matches ? '' : `. Cada janela vale ${valeR(vale)}`}</span></div>${corpo}${xs.length > q ? `<p style="border-top:1px solid var(--fio)"><button type="button" class="in-liga" style="margin:4px 0 0" data-mais="cons" aria-expanded="${!!mais}">${mais ? 'Mostrar menos' : `Ver as outras ${xs.length - q}`}</button></p>` : ''}`
+  return `<section class="in-sec in-larga" data-bloco="construtoras"><div class="in-cab"><h2>Construtoras · posição atual</h2><span class="t3" style="font-size:14px">${pl(B.faixa.length, 'construtora', 'construtoras')}, ${R0(S(B.faixa, x => x.v))}${CEL.matches ? '' : `. Cada janela vale ${valeR(vale)}`}</span></div>${corpo}${xs.length > q ? `<p style="border-top:1px solid var(--fio)"><button type="button" class="in-liga" style="margin:4px 0 0" data-mais="cons" aria-expanded="${!!mais}">${mais ? 'Mostrar menos' : `Ver as outras ${xs.length - q}`}</button></p>` : ''}`
     + `<p class="in-nota" data-nota-costume>"Costuma pagar em" é o tempo em que metade dos pagamentos já caiu, contado do dia em que o cliente pagou até a baixa, desde ${dmy(B.prazos.inicio)}. Fica fora o que segue cronograma da construtora.</p></section>`;
 }
 
@@ -453,7 +498,7 @@ function mesAMes(){
   if(CEL.matches){
     const ext = E.tab === 'extrato' && X, q = k => L.find(l => l.k === k), cols = ext ? [['Receita<br>bruta', 'receita'], ['Lucro<br>bruto', 'lb'], ['Gastos', 'gastos'], ['Lucro<br>líquido', 'll']] : [['Gerada', 'com'], ['Da<br>Fortal', 'emp'], ['Entrou', 'ent'], ['Da<br>Fortal', 'entEmp']], n = ext ? X.n : nm;
     return `<section class="in-sec" data-bloco="mesames"><div class="in-cab"><h2>Mês a mês</h2><span class="t3" style="font-size:13px">em R$ mil</span></div><div class="in-tres" role="group" aria-label="De onde vêm os números"><button type="button" data-tab="extrato" aria-pressed="${!!ext}"${X ? '' : ' disabled'}>Pelo extrato</button><button type="button" data-tab="vendas" aria-pressed="${!ext}">Pelas vendas</button></div>`
-      + `<table class="in-tab" data-tabela="${ext ? 'extrato' : 'vendas'}"><thead><tr><th scope="col" style="width:18%">Mês</th>${cols.map(c => `<th scope="col">${c[0]}</th>`).join('')}</tr></thead><tbody>${Array.from({length: n}, (_, i) => `<tr data-m="${i}"><td>${MES3[i]}${ext && X.parcial && i === n - 1 ? '*' : ''}</td>${cols.map(c => `<td data-l="${c[1]}">${emMil(q(c[1]).v[i])}</td>`).join('')}</tr>`).join('')}</tbody><tfoot><tr><td>Total</td>${cols.map(c => `<td data-l="${c[1]}">${emMil(S(q(c[1]).v, x => x))}</td>`).join('')}</tr></tfoot></table>`
+      + `<table class="in-tab" data-tabela="${ext ? 'extrato' : 'vendas'}"><thead><tr><th scope="col" style="width:18%">Mês</th>${cols.map(c => `<th scope="col">${c[0]}</th>`).join('')}</tr></thead><tbody>${Array.from({length: 12}, (_, i) => `<tr data-m="${i}"><td>${MES3[i]}${ext && X.parcial && i === n - 1 ? '*' : ''}</td>${cols.map(c => `<td data-l="${c[1]}">${i >= n && !q(c[1]).v[i] ? '—' : emMil(q(c[1]).v[i])}</td>`).join('')}</tr>`).join('')}</tbody><tfoot><tr><td>Total</td>${cols.map(c => `<td data-l="${c[1]}">${emMil(S(q(c[1]).v, x => x))}</td>`).join('')}</tr></tfoot></table>`
       + `<p class="in-nota">${ext ? obs(X) + (X.parcial ? ` * ${cap(MESES[n - 1])} até o dia ${X.dia}.` : '') : 'Gerada: pela data da venda. Entrou: pela data da baixa no Radar.' + notaSem}${X ? '' : ' ' + semExtrato()}</p></section>`;
   }
   const n = 12, w = (72 / n).toFixed(2), linha = l => `<tr class="${l.cl || ''}" data-l="${l.k}"><th scope="row">${l.rot}</th>${l.v.map((x, i) => { const fora = l.g === 'extrato' ? i >= X.n : i >= nm; return `<td data-v="${x.toFixed(2)}">${fora && Math.abs(x) < .5 ? '' : emMil(x)}</td>`; }).join('')}<td data-v="${S(l.v, x => x).toFixed(2)}">${emMil(S(l.v, x => x))}</td></tr>`;
@@ -491,7 +536,7 @@ function paraQuem(){
     + `</ul><p class="in-nota" style="margin-top:4px">Média por mês: ${R0(G.com / nm)} de comissão bruta e ${R0(G.emp / nm)} da Fortal. Por venda: ${R0(G.com / G.n)} e ${R0(G.emp / G.n)}.</p></section>`;
 }
 function aVista(){
-  const V = B.vista, sel = V.find(x => x.k === E.vm) || [...V].reverse().find(x => x.n) || V[V.length - 1], p = x => x.n ? Math.round(x.vista / x.n * 100) : 0, nome = `${cap(MESES[+sel.k.slice(5, 7) - 1])} de ${sel.k.slice(0, 4)}`;
+  const V = cache(B.vista, E.ano, () => C.vista(B.t, E.ano+'-12-31')), sel = V.find(x => x.k === E.vm) || [...V].reverse().find(x => x.n) || V[V.length - 1], p = x => x.n ? Math.round(x.vista / x.n * 100) : 0, nome = `${cap(MESES[+sel.k.slice(5, 7) - 1])} de ${sel.k.slice(0, 4)}`;
   const col = x => { const q = x.n ? Math.round(x.vista / x.n * 10) : 0, r = P.predio({x: 0, yb: 100, cols: 2, grupos: x.n ? [['ouro', q], ['apagada', 10 - q]] : [], w: 9, h: 8, gx: 2.6, gy: 2.6, pad: 2.6, extra: x.n ? 0 : 4}); return `<svg viewBox="0 ${r.topo.toFixed(1)} ${r.larg.toFixed(1)} ${(100 - r.topo).toFixed(1)}" aria-hidden="true">${r.svg}</svg>`; };
   return `<section class="in-sec" data-bloco="vista"><div class="in-cab"><h2>Comissão à vista ou parcelada</h2><span class="in-leg" style="font-size:13.5px"><span><i class="in-jn o"></i>À vista${CEL.matches ? ', em %' : ''}</span><span><i class="in-jn d"></i>Parcelada</span></span></div><div class="in-vista">${V.map(x => `<button type="button" data-vista-mes="${x.k}" data-n="${x.n}" data-vista="${x.vista}" aria-pressed="${x === sel}" aria-label="${esc(`${cap(MESES[+x.k.slice(5, 7) - 1])} de ${x.k.slice(0, 4)}: ${x.vista} de ${x.n} vendas com a comissão à vista`)}"><b>${x.n ? p(x) + (CEL.matches ? '' : '%') : '0'}</b>${col(x)}${CEL.matches ? MES3[+x.k.slice(5, 7) - 1][0] : MES3[+x.k.slice(5, 7) - 1]}</button>`).join('')}</div>`
     + `<p class="in-diz" aria-live="polite" style="margin-top:12px">${sel.n ? `${nome}: ${sel.vista} de ${pl(sel.n, 'venda', 'vendas')} com a comissão num pagamento só (${p(sel)}%), ${sel.v ? Math.round(sel.vVista / sel.v * 100) : 0}% da comissão do mês. Parceladas: ${sel.n - sel.vista}.` : `${nome}: nenhuma venda.`}</p></section>`;
@@ -508,10 +553,10 @@ function osIndicadores(){
 }
 const notaInd = () => { const X = extDe(E.ano); return `Embaixo de cada número está a conta. ${X ? `O que vem do extrato vai até ${dm(X.ate)}.` : semExtrato()}`; };
 function placa(){
-  const Y = anoDe(E.ano), T = Y.tot, X = extDe(E.ano), cheio = E.ano < +B.h.slice(0, 4) || B.h.slice(5, 7) === '12', d = (k, a, b) => `<div data-p="${k}"><dt>${a}</dt><dd>${b}</dd></div>`;
-  return `<section class="in-placa" data-bloco="placa"><div><h2 style="font-size:${CEL.matches ? 30 : 36}px;letter-spacing:.02em">${E.ano} ${cheio ? 'inteiro' : 'até agora'}</h2><p class="in-rm gr" data-p="ll">${rm(X ? X.tot.ll : T.emp)}</p><p class="t2">${X ? `de lucro líquido até ${dm(X.ate)}` : 'de comissão líquida gerada'}</p><dl>`
+  const Y = anoDe(E.ano), T = Y.tot, X = extDe(E.ano), cheio = E.ano < +B.h.slice(0, 4) || B.hoje === E.ano+'-12-31', d = (k, a, b) => `<div data-p="${k}"><dt>${a}</dt><dd>${b}</dd></div>`;
+  return `<section class="in-placa" data-bloco="placa"><div><h2 style="font-size:${CEL.matches ? 30 : 36}px;letter-spacing:.02em">${E.ano}${E.ano>+B.h.slice(0,4)?' · lançamentos futuros':cheio?' inteiro':' até agora'}</h2><p class="in-rm gr" data-p="ll">${rm(X ? X.tot.ll : T.emp)}</p><p class="t2">${X ? `de lucro líquido até ${dm(X.ate)}` : 'de comissão líquida gerada'}</p><dl>`
     + d('vgv', 'VGV vendido', R0(T.vgv)) + d('n', 'Vendas', T.n.toLocaleString('pt-BR')) + d('com', 'Comissão bruta gerada', R0(T.com)) + d('emp', 'Comissão líquida, da Fortal', R0(T.emp))
-    + (X ? d('receita', 'Receita que entrou na conta', R0(X.tot.receita)) + d('lb', 'Lucro bruto', R0(X.tot.lb)) + d('gastos', 'Gastos', R0(X.tot.gastos)) + d('socios', 'Retirada dos sócios', R0(X.tot.socios)) + d('caixinha', 'Guardado na caixinha', R0(X.tot.caixinha)) : '') + d('aberto', 'Ainda a receber', R0(B.aberto.v)) + '</dl></div></section>';
+    + (X ? d('receita', 'Receita que entrou na conta', R0(X.tot.receita)) + d('lb', 'Lucro bruto', R0(X.tot.lb)) + d('gastos', 'Gastos', R0(X.tot.gastos)) + d('socios', 'Retirada dos sócios', R0(X.tot.socios)) + d('caixinha', 'Guardado na caixinha', R0(X.tot.caixinha)) : '') + d('aberto', 'A receber em todos os anos', R0(B.aberto.v)) + '</dl></div></section>';
 }
 const DETALHES = [['lucro', 'Lucro por projeto', '#raLucro'], ['operacao', 'Margem da operação', '#raOperacao'], ['previsao', 'Previsão de caixa', '#dtPrevisao'], ['evolucao', 'Evolução das comissões', '#dtEvolucao'], ['ranking', 'Ranking de corretores', '#dtRanking'], ['proximos', 'Próximos recebimentos', '#dtProximos']];
 function detalhes(){
@@ -529,7 +574,14 @@ function abrirDetalhe(){
   const sm = $('selMonth'), sy = $('selYear');
   if(!casa.firstChild){
     casa.innerHTML = `<div class="period" style="width:max-content;margin:16px 0 18px"><select aria-label="Mês do painel">${sm.innerHTML}</select><select aria-label="Ano do painel">${sy.innerHTML}</select></div>`;
-    casa.querySelectorAll('select').forEach((de, i) => de.addEventListener('change', () => { const para = i ? sy : sm; para.value = de.value; para.dispatchEvent(new Event('change', {bubbles: true})); }));
+    casa.querySelectorAll('select').forEach((de, i) => de.addEventListener('change', () => {
+      const para = i ? sy : sm; para.value = de.value;
+      // O painel antigo também permite "Ano inteiro", um filtro local a esse painel.
+      if(+sm.value && B.t.definirPeriodo){
+        const k = sy.value+'-'+sm.value.padStart(2,'0');
+        B.t.definirPeriodo(k); escolher(k,true);
+      } else para.dispatchEvent(new Event('change', {bubbles:true}));
+    }));
   }
   casa.querySelectorAll('select').forEach((de, i) => { const v = (i ? sy : sm).value; if(de.value !== v) de.value = v; });
 }
@@ -541,23 +593,23 @@ function topoCel(){
 }
 function celular(){
   if(E.parte === 'mes'){
-    const M = mesDe(E.k), D = doMes(M), F = falas(M, D), alto = 498, o = obraDoMes(D, {alto, teto: 262}), futuro = !M.atual && !M.passou, grande = rm(futuro ? D.emp : D.entrouEmp);
+    const M = mesDe(E.k), D = doMes(M), F = falas(M, D), alto = 526, o = obraDoMes(D, {alto, teto: 262}), futuro = !M.atual && !M.passou, grande = rm(futuro ? D.emp : D.entrouEmp);
     // atrás, os onze meses anteriores, pequenos, na linha do horizonte
     const antes = Array.from({length: 11}, (_, i) => { const k = C.somaMes(M.k, i - 11); return anoDe(+k.slice(0, 4)).mes[+k.slice(5, 7) - 1]; }), vale = valeDaRua(antes, 120), passo = (o.x - 22) / 11, w = passo * .15, g = passo * .055;
     const fundo = antes.map((m, i) => m.com > 0 ? P.predio({x: 14 + i * passo, yb: alto, cols: 4, grupos: partesDoMes(m, vale).map(q => q[0] === 'atraso' ? ['apagada', q[1]] : q), w, h: w, gx: g, gy: g, pad: g * 1.2, corpo: 'predio2'}).svg : '').join('');
     const grua = M.passou ? '' : P.guindaste(o.x + o.larg - 26, o.topo, 58, 118, 17, {passo: 8.5, carga: [88, 30, 13], esp: 1.2});
     return `<section class="in-ceu" style="height:calc(${alto}px + env(safe-area-inset-top,0px))">${topoCel()}<svg viewBox="0 0 390 ${alto}" height="${alto}" preserveAspectRatio="xMidYMax meet" role="img" aria-label="Prédio de ${M.nome} com ${pl(o.total, 'janela', 'janelas')}: ${o.nE} acesas, ${o.nA} atrasadas e ${o.nP} no prazo"><g opacity=".62">${fundo}</g>${grua}${o.svg}</svg>`
-      + `<div class="in-heroi" style="top:calc(62px + env(safe-area-inset-top,0px))"><div class="cima"><p class="in-rot" data-mes-da-conta="${M.k}">${F.titulo}</p>${passosMes()}</div><p class="in-rm in-grande${grande.length > 12 ? ' longo' : ''}" ${futuro ? 'data-certo' : 'data-card="entrou"'}><span class="v">${grande}</span></p>${!futuro && D.entrou.length ? ver('entrou', E.lista === 'entrou' ? 'Fechar a lista' : `Ver ${D.entrou.length === 1 ? 'o pagamento' : `os ${D.entrou.length} pagamentos`}`) : ''}</div>`
-      + `<div class="in-heroi in-figs in-fig" style="top:calc(214px + env(safe-area-inset-top,0px))">${figuras(M, D, F, false, futuro)}</div></section><p class="in-nota fora">${legendaObra(o, M)}</p>`
+      + `<div class="in-heroi" style="top:calc(62px + env(safe-area-inset-top,0px))"><div class="cima"><p class="in-rot" data-mes-da-conta="${M.k}">${F.titulo}</p></div>${passosMes()}<p class="in-rm in-grande${grande.length > 12 ? ' longo' : ''}" ${futuro ? 'data-certo' : 'data-card="entrou"'}><span class="v">${grande}</span></p>${!futuro && D.entrou.length ? ver('entrou', E.lista === 'entrou' ? 'Fechar a lista' : `Ver ${D.entrou.length === 1 ? 'o pagamento' : `os ${D.entrou.length} pagamentos`}`) : ''}</div>`
+      + `<div class="in-heroi in-figs in-fig" style="top:calc(242px + env(safe-area-inset-top,0px))">${figuras(M, D, F, false, futuro)}</div></section><p class="in-nota fora">${legendaObra(o, M)}</p>`
       + (['entrou', 'emp', 'atr'].includes(E.lista) ? `<section class="in-sec">${lista(M, D)}</section>` : '') + cobrarHoje(3) + chega(M, D) + porDentro(M, D) + diaADia(M, D) + construtoras();
   }
   if(E.parte === 'ano'){
     const Y = anoDe(E.ano), alto = 430, f = focoDoMes(), m = f.m, grande = rm(Y.tot.com), {r, vale, svg: grua} = rua(Y, 20, 370, alto, 4, 120, {razao: 1.5}, {alt: 24, braco: 62, contra: 7, op: {passo: 5, carga: [44, 12, 6], esp: .9}, teto: i => i > 10 ? 178 : 208});
     return `<section class="in-ceu" style="height:calc(${alto}px + env(safe-area-inset-top,0px))">${topoCel()}${r.cx.map((c, i) => `<button type="button" class="in-torre" data-torre="${i}" aria-pressed="${f.i === i}" aria-label="${cap(MESES[i])}: ${R0(Y.mes[i].com)}" style="left:${(c.x / 3.9).toFixed(3)}%;width:${(c.passo / 3.9).toFixed(3)}%"></button>`).join('')}<svg viewBox="0 0 390 ${alto}" height="${alto}" preserveAspectRatio="none" style="pointer-events:none" role="img" aria-label="${esc(descricaoRua(Y))}">${grua}${r.svg}</svg>`
       + `<div class="in-heroi" style="top:calc(62px + env(safe-area-inset-top,0px));pointer-events:none"><div class="cima" style="pointer-events:auto"><p class="in-rot">Comissão gerada em${B.anos.length < 2 ? ' ' + E.ano : ''}</p>${B.anos.length < 2 ? '' : passosAno()}</div><p class="in-rm in-grande${grande.length > 12 ? ' longo' : ''}" data-ano-com>${grande}</p><p style="font-size:17px;margin-top:6px"><b class="ou" style="font-weight:600" data-ano-emp>${R0(Y.tot.emp)}</b> <span class="t2">ficam na Fortal</span></p></div></section>`
-      + `<div class="in-eixo" aria-hidden="true">${MES3.map(x => `<span>${x[0]}</span>`).join('')}</div><div style="padding:12px 20px 0">${legenda()}</div><p class="in-nota fora" style="padding-top:8px">Cada janela vale ${valeR(vale)}. Toque num prédio.</p>`
+      + `<div class="in-eixo" aria-hidden="true">${MES3.map(x => `<span>${x[0]}</span>`).join('')}</div><div style="padding:12px 20px 0">${legenda()}</div><p class="in-nota fora" style="padding-top:8px">${Y.tot.n ? `Cada janela vale ${valeR(vale)}.` : `Sem vendas ativas registradas em ${E.ano}.`} Toque no mês para ver os valores.</p>`
       + `<section class="in-sec" data-foco-mes="${f.i}"><div class="in-cab" style="align-items:center"><h2>${f.nome}</h2><span class="in-setas">${seta(-1, 'data-passo-torre="-1"', 'Mês anterior')}${seta(1, 'data-passo-torre="1"', 'Próximo mês')}</span></div><dl class="in-placar"><div><dt>Comissão bruta</dt><dd data-f="com">${rm(m.com)}<small>${f.vendas}</small></dd></div><div><dt>Fica na Fortal</dt><dd class="ou" data-f="emp">${rm(m.emp)}<small>${pc(m.emp, m.com, 0)} da bruta</small></dd></div><div><dt>Já entrou dela</dt><dd data-f="rec">${rm(m.rec)}<small>${pc(m.rec, m.com, 0)} do mês</small></dd></div><div><dt>VGV vendido</dt><dd data-f="vgv">${mi(m.vgv)}<small>${f.crm ? `mais ${mi(f.crm.vgv)} no CRM` : f.dist}</small></dd></div></dl></section>`
-      + cemReais(148) + mesAMes() + paraQuem() + aVista() + gastou() + vendeu() + veio() + placa();
+      + cemReais(148) + mesAMes() + paraQuem() + aVista() + gastou() + vendeu() + veio() + placa() + detalhes();
   }
   return `<section class="in-ceu">${topoCel()}<div style="padding:18px 20px 20px"><p class="in-rm" style="font-size:38px">A Fortal em números</p><p class="t2" style="margin-top:6px">${notaInd()}</p>${B.anos.length > 1 ? `<p style="margin-top:6px">${passosAno()}</p>` : ''}</div></section>${osIndicadores()}${detalhes()}`;
 }
@@ -573,12 +625,12 @@ function computador(){
   return `<h1 class="in-sr">Início</h1><section class="in-alto"><div class="in-barra"><p>${extenso}</p>${adm ? `<button type="button" class="in-bt" data-ir="crm">Vendas do CRM${nCrm ? ` <b>${nCrm}</b>` : ''}</button>` : ''}<button type="button" class="in-bt" data-ir="alerts">Avisos${nAv ? ` <b>${nAv}</b>` : ''}</button>${adm ? '<button type="button" class="in-bt cheia" data-nova>Nova venda</button>' : ''}</div>`
     + `<div class="in-letreiro"><div><div class="in-rot">Comissão gerada em ${passosAno()}</div><p class="in-rm in-grande" data-ano-com>${rm(Y.tot.com)}</p><p class="li"><b class="ou" style="font-weight:600" data-ano-emp>${R0(Y.tot.emp)}</b> <span class="t2">ficam na Fortal</span></p></div>`
     + `<div class="in-foco" data-foco-mes="${f.i}"><h2>${f.nome}</h2><dl><dt>Comissão bruta</dt><dd data-f="com">${R0(m.com)}</dd><dt>Fica na Fortal</dt><dd class="ou" data-f="emp">${R0(m.emp)}</dd><dt>Já entrou dela</dt><dd data-f="rec">${R0(m.rec)}, ${pc(m.rec, m.com, 0)}</dd><dt>VGV</dt><dd data-f="vgv">${R0(m.vgv)}</dd><dt>Vendas</dt><dd data-f="n">${m.n}${m.dn ? `, ${pl(m.dn, 'distrato', 'distratos')}` : ''}</dd>${f.crm ? `<dt>No CRM, por lançar</dt><dd data-f="crm">${R0(f.crm.vgv)}, ${pl(f.crm.n, 'venda', 'vendas')}</dd>` : ''}</dl></div></div><div class="in-chao">${cidade}</div></section>`
-    + `<div class="in-rua"><div class="in-eixo12">${Y.mes.map((q, i) => `<button type="button" data-torre="${i}" aria-pressed="${f.i === i}">${MES3[i]}<b>${q.com > 0 ? `${mil(q.com)}<i> mil</i>` : '0'}</b></button>`).join('')}</div><div style="padding-top:16px">${legenda(`<span class="t3">Cada janela vale ${valeR(vale)}. Clique num prédio para ver o mês.<span class="in-mil"> Embaixo, em R$ mil.</span></span>`)}</div></div>`
+    + `<div class="in-rua"><div class="in-eixo12">${Y.mes.map((q, i) => `<button type="button" data-torre="${i}" aria-pressed="${f.i === i}">${MES3[i]}<b>${q.com > 0 ? `${mil(q.com)}<i> mil</i>` : '0'}</b></button>`).join('')}</div><div style="padding-top:16px">${legenda(`<span class="t3">${Y.tot.n ? `Cada janela vale ${valeR(vale)}.` : `Sem vendas ativas registradas em ${E.ano}.`} Clique no mês para ver os valores.<span class="in-mil"> Embaixo, em R$ mil.</span></span>`)}</div></div>`
     + `<div class="in-duas"><section class="in-sec" data-bloco="conta"><div class="in-cab" style="align-items:center"><h2 data-mes-da-conta="${M.k}">${F.cab}</h2>${passosMes()}</div><div class="in-obra"><svg width="${Math.round(o.larg)}" height="330" viewBox="0 0 ${Math.round(o.larg)} 330" style="overflow:visible;flex:0 0 auto" role="img" aria-label="Prédio de ${M.nome}: ${o.nE} janelas acesas, ${o.nA} atrasadas e ${o.nP} no prazo">${g2}${o.svg}<path d="M-4 329.5H${Math.round(o.larg) + 4}" stroke="var(--fio)"/></svg><div class="in-fig">${figuras(M, D, F, true)}</div></div><p class="in-nota">${legendaObra(o, M)}</p></section>${cobrarHoje(5)}</div>`
     + (['entrou', 'emp', 'atr'].includes(E.lista) ? lista(M, D) : '')
-    + `<div class="in-duas">${porDentro(M, D)}${diaADia(M, D)}</div>` + (['cor', 'parc', 'ent'].includes(E.lista) ? lista(M, D) : '')
+    + `<div class="in-duas">${porDentro(M, D)}${diaADia(M, D)}</div>` + (['cor', 'prog', 'parc', 'ent'].includes(E.lista) ? lista(M, D) : '')
     + construtoras() + mesAMes() + `<div class="in-duas">${cemReais(190)}${gastou()}</div><div class="in-duas">${vendeu()}${veio()}</div><div class="in-duas">${paraQuem()}${aVista()}</div>`
-    + `<section class="in-larga" id="inIndicadores" data-bloco="indicadores"><div style="padding-bottom:22px"><h2>Indicadores</h2><p class="t2" style="margin-top:4px">${notaInd()}</p></div>${osIndicadores()}</section>` + placa() + detalhes();
+    + `<section class="in-larga" id="inIndicadores" data-bloco="indicadores"><div class="in-cab"><h2>Indicadores · ${E.ano}</h2>${window.FortalExecutivo?.mostrarIndicadores ? '<button type="button" data-ir="indicadores" class="in-bt cheia">Ver indicadores</button>' : ''}</div>${window.FortalExecutivo?.mostrarIndicadores ? '' : osIndicadores()}</section>` + placa() + detalhes();
 }
 
 /* ---------- desenhar e mexer ---------- */
@@ -589,11 +641,11 @@ let obsCrm = null, crmVisto = 0;
 function numeroCrm(){ const b = nivel() === 'admin' ? $('raCrmN') : null; return b && !b.hidden ? parseInt(b.textContent, 10) || 0 : 0; }
 function vigiarCrm(){ if(obsCrm) return; const b = $('raCrmN'); if(!b) return; obsCrm = new MutationObserver(() => { if(aberta() && numeroCrm() !== crmVisto) pintar(); }); obsCrm.observe(b, {attributes: true, childList: true, characterData: true, subtree: true}); }
 const aberta = () => { const s = $('sec-overview'); return !!(s && s.classList.contains('active') && $('raResumo')); };
-const FOCOS = ['data-parte', 'data-cobrar', 'data-copiar', 'data-ver', 'data-torre', 'data-passo-mes', 'data-passo-ano', 'data-passo-torre', 'data-vista-mes', 'data-mais', 'data-tab', 'data-dt', 'data-ir'];
+const FOCOS = ['data-in-mes','data-in-ano','data-parte', 'data-cobrar', 'data-copiar', 'data-ver', 'data-torre', 'data-passo-mes', 'data-passo-ano', 'data-passo-torre', 'data-vista-mes', 'data-mais', 'data-tab', 'data-dt', 'data-ir'];
 function pintar(){
   const el = $('raResumo'); if(!el || !B) return;
   const cel = CEL.matches, html = cel ? `<h1 class="in-sr">Início</h1>${celular()}` : computador();
-  document.body.classList.toggle('ini-ind', !cel || E.parte === 'ind');
+  document.body.classList.toggle('ini-ind', !cel || E.parte !== 'mes');
   if(html !== ultimoHtml || el.className.split(' ')[0] !== (cel ? 'cel' : 'pc')){
     const a = document.activeElement; let foco = '';
     if(a && el.contains(a)){ const at = FOCOS.find(k => a.hasAttribute(k)); foco = at ? `[${at}="${CSS_escape(a.getAttribute(at))}"]` : a.classList.contains('in-dias') ? '.in-dias' : ''; }
@@ -610,7 +662,7 @@ function desenhar(){
   if(nivel() !== 'admin' && nivel() !== 'time'){ if(el) el.remove(); sair(); return; }
   if(!el){ el = document.createElement('div'); el.id = 'raResumo'; sec.insertBefore(el, sec.firstChild); ligar(el); ultimoHtml = ''; }
   document.body.classList.add('ini-ativo');
-  juntar(t); C.lerCaixa(() => { if(B){ B.ext = {}; B.porAno = {}; if(aberta()) pintar(); } }); pintar();
+  juntar(t); C.lerCaixa(() => { if(B){ B.ext = {}; B.porAno = {}; B.anos = C.anos(B.t,B.L); if(aberta()) pintar(); } window.dispatchEvent(new Event('radar-resultado')); }); pintar();
 }
 function sair(){ document.body.classList.remove('ini-ativo', 'ini-ind'); }
 
@@ -621,19 +673,24 @@ function marcarDia(el, d){
   el.querySelector('[data-bloco="dias"] .in-diz').textContent = txt; ultimoHtml = '';
 }
 function ligar(el){
+  el.addEventListener('change', e => {
+    const s = e.target;
+    if(s.matches('[data-in-mes]')) escolher(E.ano+'-'+String(s.value).padStart(2,'0'), true);
+    else if(s.matches('[data-in-ano]')) escolher(s.value+E.k.slice(4), true);
+  });
   el.addEventListener('click', e => {
     const q = s => e.target.closest(s); let b;
-    if((b = q('[data-parte]')) && b.closest('.in-seg')){ E.parte = b.dataset.parte; E.lista = ''; pintar(); window.scrollTo({top: 0}); return; }
-    if((b = q('[data-passo-mes]'))){ E.k = C.somaMes(E.k, +b.dataset.passoMes); E.dia = 0; E.lista = ''; pintar(); return; }
-    if((b = q('[data-passo-ano]'))){ const i = B.anos.indexOf(E.ano) + +b.dataset.passoAno; if(B.anos[i]){ E.ano = B.anos[i]; E.tor = -1; pintar(); } return; }
-    if((b = q('[data-passo-torre]'))){ E.tor = (torre() + +b.dataset.passoTorre + 12) % 12; pintar(); return; }
-    if((b = q('[data-torre]'))){ E.tor = +b.dataset.torre; pintar(); return; }
+    if((b = q('[data-parte]')) && b.closest('.in-seg')){ if(b.dataset.parte === 'ind' && window.FortalExecutivo?.mostrarIndicadores) return window.FortalExecutivo.mostrarIndicadores(); E.parte = b.dataset.parte; E.lista = ''; E.dt = ''; pintar(); window.scrollTo({top: 0}); return; }
+    if((b = q('[data-passo-mes]'))){ escolher(C.somaMes(E.k, +b.dataset.passoMes), true); return; }
+    if((b = q('[data-passo-ano]'))){ const i = B.anos.indexOf(E.ano) + +b.dataset.passoAno; if(B.anos[i]) escolher(B.anos[i]+E.k.slice(4), true); return; }
+    if((b = q('[data-passo-torre]'))){ escolher(E.ano+'-'+String((torre() + +b.dataset.passoTorre + 12) % 12 + 1).padStart(2,'0'), true); return; }
+    if((b = q('[data-torre]'))){ escolher(E.ano+'-'+String(+b.dataset.torre+1).padStart(2,'0'), true); return; }
     if((b = q('[data-cobrar]'))){ E.cob = E.cob === b.dataset.cobrar ? '' : b.dataset.cobrar; copiou = ''; pintar(); return; }
     if((b = q('[data-copiar]'))){ const k = b.dataset.copiar, p = b.closest('.in-msg').querySelector('p').textContent; if(B.t.copiar) B.t.copiar(p); copiou = k; pintar(); setTimeout(() => { if(copiou === k){ copiou = ''; if(aberta()) pintar(); } }, 2500); return; }
-    if((b = q('[data-vista-mes]'))){ E.vm = b.dataset.vistaMes; pintar(); return; }
+    if((b = q('[data-vista-mes]'))){ escolher(b.dataset.vistaMes, true); return; }
     if((b = q('[data-mais]'))){ E.mais[b.dataset.mais] = !E.mais[b.dataset.mais]; pintar(); return; }
     if((b = q('[data-tab]'))){ E.tab = b.dataset.tab; pintar(); return; }
-    if((b = q('[data-dt]'))){ E.dt = E.dt === b.dataset.dt ? '' : b.dataset.dt; pintar(); const d = DETALHES.find(x => x[0] === E.dt), alvo = d && document.querySelector(d[2]); if(alvo) window.scrollTo({top: el.querySelector('[data-bloco="detalhes"]').getBoundingClientRect().top + scrollY - 12, behavior: 'smooth'}); return; }
+    if((b = q('[data-dt]'))){ E.dt = E.dt === b.dataset.dt ? '' : b.dataset.dt; if(E.dt) B.t.definirPeriodo?.(E.k); pintar(); if(E.dt) B.t.atualizarDetalhes?.(); const d = DETALHES.find(x => x[0] === E.dt), alvo = d && document.querySelector(d[2]); if(alvo) window.scrollTo({top: el.querySelector('[data-bloco="detalhes"]').getBoundingClientRect().top + scrollY - 12, behavior: 'smooth'}); return; }
     if((b = q('[data-ver]'))){ const c = b.dataset.ver; E.lista = E.lista === c ? '' : c; pintar(); const l = el.querySelector('[data-lista]'); if(l && E.lista){ const r = l.getBoundingClientRect(); if(r.top > innerHeight * .75 || r.top < 0) window.scrollTo({top: r.top + scrollY - 90, behavior: 'smooth'}); } return; }
     if(q('[data-nova]')){ if(B.t.abrirVenda) B.t.abrirVenda(null, {}); return; }
     if((b = q('[data-ir]'))) ir(b.dataset.ir);
@@ -648,6 +705,7 @@ window.addEventListener('radar-crm', () => { if(aberta() && B) pintar(); });
 /* ---------- atalhos para as outras telas ---------- */
 function ir(k){
   const t = telas(), tela = v => { if(t && t.ir) t.ir(v); }, cr = window.RadarCronograma;
+  if(k === 'indicadores') return window.FortalExecutivo?.mostrarIndicadores?.();
   if(k === 'crm'){ if(window.RadarApp && window.RadarApp.abrirCrm) window.RadarApp.abrirCrm(); return; }
   if(k === 'cobrancas' && window.RadarReceber) return RadarReceber.abrir('falta');
   if(k === 'alerts' || k === 'cobrancas') return tela(k);
@@ -663,6 +721,11 @@ window.RadarPainel = {
   // o modelo do Caixa que a tela leu (a mesma leitura da aba Caixa)
   caixa: () => C.caixa().M,
   // abre numa das partes: 'mes', 'ano' ou 'ind'
-  mostrar(parte){ window.FortalExecutivo?.mostrarAnalises(true); E.parte = parte; if(!aberta()) return; pintar(); const a = !CEL.matches && parte === 'ind' ? $('inIndicadores') : null; if(a) window.scrollTo({top: a.getBoundingClientRect().top + scrollY - 20, behavior: 'smooth'}); else window.scrollTo({top: 0}); }
+  periodo(k, abrirMes=true){
+    if(!B || !aberta())return;
+    if(abrirMes){ E.parte='mes'; E.dt=''; }
+    escolher(k); pintar();
+  },
+  mostrar(parte){ if(parte === 'ind' && window.FortalExecutivo?.mostrarIndicadores)return window.FortalExecutivo.mostrarIndicadores(); window.FortalExecutivo?.mostrarAnalises(true); E.parte = parte; if(!aberta()) return; pintar(); const a = !CEL.matches && parte === 'ind' ? $('inIndicadores') : null; if(a) window.scrollTo({top: a.getBoundingClientRect().top + scrollY - 20, behavior: 'smooth'}); else window.scrollTo({top: 0}); }
 };
 })();

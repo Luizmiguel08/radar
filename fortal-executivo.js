@@ -59,10 +59,19 @@ const soonest=(a,b)=>(a.ref||'9999').localeCompare(b.ref||'9999');
 function model(data,filters={}){
   const today=data.today, current=today.slice(0,7), period=filters.period||current;
   const brokers=new Map(),builders=new Map();
-  const lists={vendas:[],recebido:[],aberto:[],repasse:[],pagas:[],entrada:[],parcela:[],atraso:[],confirmado:[],semdata:[],cliente:[],indefinido:[],revisar:[],residual:[]};
-  const calendar=Array.from({length:12},(_,i)=>({k:stepMonth(today,i),rows:[],sure:0,maybe:0}));
-  const limits=[30,60,90].map(days=>({days,until:stepDay(today,days-1),rows:[],sure:0,maybe:0}));
-  const addForecast=(o,x)=>{o.rows.push(x);o[x.sure?'sure':'maybe']+=x.emp};
+  const lists={programado:[],vendas:[],gerada:[],planejado:[],recebido:[],historico:[],aberto:[],abertoMes:[],repasse:[],pagas:[],entrada:[],parcela:[],atraso:[],confirmado:[],semdata:[],cliente:[],indefinido:[],revisar:[],residual:[]};
+  const calendar=Array.from({length:12},(_,i)=>({k:stepMonth(today,i),rows:[],sure:0,maybe:0,programado:0}));
+  const base=period.slice(0,4);
+  const referencia=k=>({k,vgv:0,comissao:0,pagas:0,recebido:0,previsto:0,incompletas:0,n:{vgv:0,comissao:0,pagas:0,recebido:0,previsto:0}});
+  const evolucao=Array.from({length:12},(_,i)=>referencia(base+'-'+String(i+1).padStart(2,'0')));
+  const dezembro=referencia((Number(base)-1)+'-12'),porMes=new Map([dezembro,...evolucao].map(m=>[m.k,m]));
+  function registrar(d,campo,v){
+    const x=porMes.get(iso(d).slice(0,7));if(!x||campo!=='previsto'&&iso(d)>today)return;
+    x[campo]+=num(v);x.n[campo]++;
+    if(campo==='pagas'&&!(num(v)>0))x.incompletas++;
+  }
+  const limits=[30,60,90].map(days=>({days,until:stepDay(today,days-1),rows:[],sure:0,maybe:0,programado:0}));
+  const addForecast=(o,x)=>{o.rows.push(x);o[x.fase]+=x.emp};
   for(const {s,sc,cases} of data.records){
     if(!match(s,filters))continue;
     const active=!sc.distrato, pending=sc.list.filter(p=>!p.pago&&num(p.comissao)>.005);
@@ -71,13 +80,18 @@ function model(data,filters={}){
     const sold=iso(s.dataVenda)||iso(s.dataEntrada);
     const paidEntry=active&&!s.semEntrada&&activeEntry(s)&&inMonth(s.dataEntrada,period,today);
     const row={s,sc,emp:total(pending,p=>p.empresa),com:total(pending,p=>p.comissao),ps:pending,idx:pending[0]?.idx??sc.list[0]?.idx??0};
+    if(active){
+      registrar(sold,'vgv',s.valorImovel);registrar(sold,'comissao',sc.total);
+      if(!s.semEntrada&&activeEntry(s))registrar(s.dataEntrada,'pagas',s.entrada);
+    }
     if(active&&inMonth(sold,period,today)){
+      lists.gerada.push({...row,kind:'gerada',ref:sold,value:num(sc.total)});
       lists.vendas.push({...row,kind:'vendas',ref:sold,value:num(s.valorImovel)});inc('vgv',num(s.valorImovel));inc('sales');
     }
     if(paidEntry){
       const state=cases.some(x=>x.kind==='atraso')?'Repasse atrasado':cases.some(x=>x.kind==='semdata')?'Repasse sem data':
         cases.some(x=>x.kind==='confirmado')?'Repasse no prazo':cases.some(x=>x.kind==='parcela')?'Parcela vencida':
-        pending.length?'Aguardando parcela':sc.restante>.005?'Revisar cronograma':sc.list.some(p=>p.pago)?'Comissão recebida':'A conferir';
+        pending.some(p=>p.status==='programado')?'Repasse programado':pending.length?'Aguardando parcela':sc.restante>.005?'Revisar cronograma':sc.list.some(p=>p.pago)?'Comissão recebida':'A conferir';
       lists.pagas.push({...row,kind:'pagas',ref:s.dataEntrada,value:num(s.entrada)>0?num(s.entrada):null,state});
       inc('paidEntries');
     }
@@ -90,8 +104,11 @@ function model(data,filters={}){
       if(sc.restante>.005)lists.residual.push({...row,kind:'residual',ref:'',value:num(sc.restante)});
     }
     for(const p of sc.list){
-      const x={s,p,idx:p.idx,emp:num(p.empresa),com:num(p.comissao),sure:s.entradaPaga!==false&&(window.RadarReceber?.confirmacao?.(s,p)??!!p.clientePagou),ref:iso(p.dataRecebimento)};
+      const x={s,p,idx:p.idx,emp:num(p.empresa),com:num(p.comissao),sure:p.status!=='aguardando'&&(root.RadarReceber?.confirmacao?.(s,p)??!!p.clientePagou),ref:iso(p.dataRecebimento)};
+      x.fase=x.sure?'sure':p.status==='programado'?'programado':'maybe';
       if(p.pago){
+        registrar(p.dataPago,'recebido',x.emp);
+        lists.historico.push({...x,kind:'recebido',ref:iso(p.dataPago)});
         if(inMonth(p.dataPago,period,today)){lists.recebido.push({...x,kind:'recebido',ref:iso(p.dataPago)});inc('paid',x.emp);}
         if(!p.repassado&&num(p.corretor)>.005){
           lists.repasse.push({...x,kind:'repasse',ref:iso(p.dataPago),value:num(p.corretor)});inc('payout',num(p.corretor));
@@ -99,33 +116,39 @@ function model(data,filters={}){
         continue;
       }
       if(!active||x.com<=.005)continue;
-      x.kind='aberto';lists.aberto.push(x);inc('open',x.emp);
+      x.kind='aberto';lists.aberto.push(x);
+      if(x.fase==='programado')lists.programado.push(x);
+      inc('open',x.emp);
       if(!x.ref){lists.indefinido.push(x);continue;}
+      if(x.ref.startsWith(period))lists.abertoMes.push(x);
       if(x.ref<today){if(!x.sure)lists.revisar.push(x);continue;}
+      registrar(x.ref,'previsto',x.emp);
+      if(x.ref.startsWith(period))lists.planejado.push(x);
       const m=calendar.find(o=>o.k===x.ref.slice(0,7));if(m)addForecast(m,x);
       for(const o of limits)if(x.ref<=o.until)addForecast(o,x);
     }
   }
+  lists.baixasSemData=lists.historico.filter(x=>!x.ref);
   lists.clientes=[...lists.entrada,...lists.parcela].sort(longest);
   lists.prioridades=[...lists.atraso,...lists.clientes,...lists.semdata].sort(sortPriority);
   lists.pendente=[...lists.atraso,...lists.confirmado,...lists.semdata].sort(sortPriority);
-  for(const k of ['vendas','recebido','pagas'])lists[k].sort(latest);
-  for(const k of ['cliente','aberto','repasse','revisar','confirmado'])lists[k].sort(soonest);
+  for(const k of ['vendas','gerada','recebido','historico','pagas'])lists[k].sort(latest);
+  for(const k of ['programado','planejado','cliente','aberto','abertoMes','repasse','revisar','confirmado'])lists[k].sort(soonest);
   for(const k of ['atraso','entrada','parcela'])lists[k].sort(longest);
   for(const k of ['semdata','indefinido'])lists[k].sort((a,b)=>b.emp-a.emp);
   for(const x of [...calendar,...limits])x.rows.sort(soonest);
   const summary={};for(const [k,xs] of Object.entries(lists))summary[k]={n:distinct(xs),lines:xs.length,emp:total(xs,emp),com:total(xs,gross),value:total(xs,x=>x.value)};
   const ages=[{key:'curto',name:'1 a 7 dias',a:1,b:7},{key:'medio',name:'8 a 30 dias',a:8,b:30},{key:'longo',name:'Mais de 30 dias',a:31,b:Infinity}];
   const roster=map=>[...map.values()].filter(g=>g.sales||g.open||g.paid||g.payout||g.late||g.paidEntries);
-  return {today,period,current,summary,lists,calendar,limits,ages,brokers:roster(brokers),builders:roster(builders),paidWaiting:lists.pagas.filter(x=>x.ps.some(p=>p.clientePagou)).length};
+  return {today,period,current,evolucao,dezembro,summary,lists,calendar,limits,ages,brokers:roster(brokers),builders:roster(builders),paidWaiting:lists.pagas.filter(x=>x.ps.some(p=>p.clientePagou&&(root.RadarReceber?.confirmacao?.(x.s,p)??true))).length};
 }
 if(typeof module!=='undefined'&&module.exports){module.exports={snapshot,model,clientDue};return;}
 const $=id=>document.getElementById(id), role=()=>root.RadarApp?.nivel?.(), allowed=()=>['admin','time'].includes(role());
-const fresh=()=>({period:'',broker:'',builder:'',filter:'prioridades',age:'',q:'',sort:'',limit:7,analysis:false,ranking:'brokers',rankSort:'vgv',rankSearch:'',rankAll:false,projection:'30',projectionType:'all'});
+const fresh=()=>({ind:false,serie:'vgv',period:'',broker:'',builder:'',filter:'aberto',escopo:'tudo',serieManual:false,age:'',q:'',sort:'',limit:7,analysis:false,ranking:'brokers',rankSort:'vgv',rankSearch:'',rankAll:false,projection:'30',projectionType:'all'});
 let E=fresh(),data=null,M=null,visible=[],ranked=[],resume=false;
-const names={prioridades:'Prioridades',clientes:'Clientes em atraso',entrada:'Entradas vencidas',parcela:'Parcelas vencidas',pagas:'Entradas pagas',atraso:'Construtoras em atraso',confirmado:'Repasses no prazo',pendente:'Cliente pagou, falta receber',semdata:'Repasse sem data',cliente:'Vencimentos em 30 dias',vendas:'Vendas',recebido:'Recebido pela Fortal',aberto:'Comissões em aberto',repasse:'A repassar aos corretores',previsao:'Previsão de recebimentos',indefinido:'Comissões sem data',revisar:'Previsões a revisar',residual:'Saldo sem parcelas'};
-const choices=['prioridades','clientes','entrada','parcela','pagas','atraso','confirmado','semdata','pendente','cliente','vendas','recebido','aberto','repasse','previsao','indefinido','revisar','residual'];
-const tones={atraso:'red',entrada:'red',parcela:'red',semdata:'amber',confirmado:'blue',cliente:'blue',recebido:'green',repasse:'amber',pagas:'green',vendas:'blue',residual:'amber'};
+const names={baixasSemData:'Recebidas sem data',programado:'Repasses programados',gerada:'Comissão bruta do mês',planejado:'Repasse previsto no mês',prioridades:'Prioridades',clientes:'Clientes em atraso',entrada:'Entradas vencidas',parcela:'Parcelas vencidas',pagas:'Entradas pagas',atraso:'Construtoras em atraso',confirmado:'Repasses no prazo',pendente:'Cliente pagou, falta receber',semdata:'Repasse sem data',cliente:'Vencimentos em 30 dias',vendas:'Vendas',recebido:'Recebido pela Fortal',aberto:'Comissões em aberto',abertoMes:'Em aberto no mês',historico:'Já recebido · histórico',repasse:'A repassar aos corretores',previsao:'Previsão de recebimentos',indefinido:'Comissões sem data',revisar:'Previsões a revisar',residual:'Saldo sem parcelas'};
+const choices=['baixasSemData','programado','abertoMes','historico','prioridades','gerada','planejado','clientes','entrada','parcela','pagas','atraso','confirmado','semdata','pendente','cliente','vendas','recebido','aberto','repasse','previsao','indefinido','revisar','residual'];
+const tones={gerada:'green',atraso:'red',entrada:'red',parcela:'red',semdata:'amber',confirmado:'blue',cliente:'blue',recebido:'green',repasse:'amber',pagas:'green',vendas:'blue',residual:'amber'};
 const markup=(attr,title,cl='')=>`<button type="button" class="${cl}" ${attr}>${title}</button>`;
 const button=(action,title,cl='fx-btn')=>markup(`data-ex-route="${action}"`,title,cl);
 const chip=(k,title,cl='fx-chip')=>markup(`data-ex-filter="${k}" aria-pressed="${E.filter===k}"`,title,cl);
@@ -133,27 +156,175 @@ const opts=(values,value,empty)=>`${empty?`<option value="">${empty}</option>`:'
 const opt=(id,title,selected)=>`<option value="${esc(id)}" ${selected===id?'selected':''}>${esc(title)}</option>`;
 
 const projection=()=>[...M.limits,...M.calendar].find(m=>(m.k||String(m.days))===E.projection)||M.limits[0];
-const forecastRows=()=>projection().rows.filter(x=>E.projectionType==='all'||(E.projectionType==='sure')===x.sure);
+const somaPrevisao=f=>f.sure+f.programado+f.maybe;
+const forecastRows=()=>projection().rows.filter(x=>E.projectionType==='all'||E.projectionType===x.fase);
 const forecastLabel=()=>projection().k?monthLabel(projection().k):'próximos '+projection().days+' dias';
 const contractCount=xs=>contracts(distinct(xs));
 const moneyText=v=>`<span class="fx-reais">${br(v)}</span>`;
 const dot=(tone,title)=>`<span class="fx-status fx-${tone}">${esc(title)}</span>`;
 const arrow='<span class="fx-go" aria-hidden="true">›</span>';
 function mainHeader(){
+  if(E.ind)return `<header class="fx-heading"><div><div class="fx-kicker">Fortal · Financeiro</div><h1>Indicadores</h1></div><div class="fx-actions">${button('home','‹ Visão executiva','fx-btn')+button('forecast','Previsão','fx-btn')}</div></header>`;
   const finance=document.querySelector('#nav [data-v="caixa"]');
   return `<header class="fx-heading"><div><div class="fx-kicker">Fortal · Financeiro</div><h1>Radar de comissões</h1></div>
-    <div class="fx-actions">${button('team','Equipe','fx-btn fx-quick')}${button('forecast','Previsão','fx-btn fx-quick')}${finance?button('caixa','Caixa'):''}${markup('data-ex-analysis',E.analysis?'Voltar à visão geral':matchMedia('(max-width:820px)').matches?'Análises':'Análises detalhadas','fx-btn')}${role()==='admin'?button('new','<span>＋</span> Nova venda','fx-btn fx-primary'):''}</div></header>`;
+    <div class="fx-actions">${button('indicadores','Indicadores','fx-btn')}${button('team','Equipe','fx-btn fx-quick')}${button('forecast','Previsão','fx-btn fx-quick')}${finance?button('caixa','Caixa'):''}${markup('data-ex-analysis',E.analysis?'Voltar à visão geral':matchMedia('(max-width:820px)').matches?'Análises':'Análises detalhadas','fx-btn')}${role()==='admin'?button('new','<span>＋</span> Nova venda','fx-btn fx-primary'):''}</div></header>`;
+}
+// Um calendário completo preserva no gráfico os meses sem movimento.
+const nomesMes=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const nomePeriodo=k=>nomesMes[Number(k.slice(5))-1]+' de '+k.slice(0,4);
+const chaveMes=(y,i)=>y+'-'+String(i+1).padStart(2,'0');
+const percentual=(n,d)=>d?Number(n/d*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—';
+const series={
+  vgv:['VGV','Valor dos imóveis vendidos','vendas'],
+  comissao:['Comissão bruta','Comissão gerada pelas vendas','gerada'],
+  pagas:['Entradas','Valor das entradas confirmadas','pagas'],
+  recebido:['Recebido','Parte da Fortal pela data de recebimento','recebido'],
+  previsto:['Previsão','Parte da Fortal com repasse previsto a partir de hoje','planejado']
+};
+function anosDisponiveis(){
+  const anos=root.RadarContas.anos(root.RadarTelas,data.records.flatMap(x=>x.sc.list));
+  const y=+M.current.slice(0,4);
+  return [...new Set([y,y+1,+E.period.slice(0,4),...anos])].filter(n=>n>=1900&&n<2200).sort((a,b)=>b-a);
 }
 function filters(){
-  const narrow=matchMedia('(max-width:820px)').matches;
-  const from=[...new Set([M.current,...data.records.flatMap(({s,sc})=>[s.dataVenda,s.dataEntrada,...sc.list.filter(p=>p.pago).map(p=>p.dataPago)]).map(iso).filter(x=>x&&x<=M.today).map(x=>x.slice(0,7))])].sort().reverse();
+  const ano=E.period.slice(0,4);
+  const filtra=E.builder||E.broker||E.period!==M.current;
   return `<div class="fx-scope"><div class="fx-pickers">
-    <select aria-label="Mês de vendas, entradas pagas e recebimentos" id="fxPeriod">${from.map(k=>opt(k,monthLabel(k),E.period)).join('')}</select>
-    <select aria-label="Filtrar por corretor" id="fxBroker">${opts(data.brokers,E.broker,narrow?'Corretores':'Todos os corretores')}</select>
-    <select aria-label="Filtrar por construtora" id="fxBuilder">${opts(data.builders,E.builder,narrow?'Construtoras':'Todas as construtoras')}</select>
-    ${E.builder||E.broker||E.period!==M.current?button('clear','Limpar filtros','fx-link'):''}</div>
-    <span class="fx-asof">Pendências de ${date(M.today)}</span></div>`;
+    <select aria-label="Mês de referência" id="fxPeriod">${nomesMes.map((m,i)=>opt(chaveMes(ano,i),m,E.period)).join('')}</select>
+    <select aria-label="Ano de referência" id="fxYear">${anosDisponiveis().map(y=>opt(String(y),y,ano)).join('')}</select>
+    <select aria-label="Filtrar por corretor" id="fxBroker">${opts(data.brokers,E.broker,'Todos os corretores')}</select>
+    <select aria-label="Filtrar por construtora" id="fxBuilder">${opts(data.builders,E.builder,'Todas as construtoras')}</select>
+    ${filtra?button('clear','Limpar filtros','fx-link'):''}</div>
+    <span class="fx-asof">${E.ind?'Vendas de '+ano+' · ':''}Pendências em ${date(M.today)}</span></div>`;
 }
+function grafico(){
+  const k=E.serie,[titulo,legenda,kind]=series[k],ano=E.period.slice(0,4);
+  const lista=M.evolucao,mes=lista.find(z=>z.k===E.period),anterior=lista[+E.period.slice(5)-2]||M.dezembro;
+  const elegivel=x=>k==='previsto'?x.k>=M.current:x.k<=M.current;
+  const valor=mes[k],ant=anterior[k],real=k!=='previsto',tem=!!mes.n[k],visivel=elegivel(mes);
+  const pico=Math.max(...lista.map(x=>x[k]),0);
+  const unidade=pico?10**Math.floor(Math.log10(pico)):1,escala=pico?Math.ceil(2*pico/unidade)*unidade/2:1;
+  const destaque=tem&&visivel&&ant&&real&&elegivel(anterior)?((valor-ant>0?'+':'')+percentual(valor-ant,ant)+' vs. '+monthLabel(anterior.k)):'';
+  const rot=x=>Math.abs(x)>=1e6?(x/1e6).toLocaleString('pt-BR',{maximumFractionDigits:2})+' mi':Math.abs(x)>=1000?(x/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' mil':x.toLocaleString('pt-BR',{maximumFractionDigits:2});
+  const eixo=pico?`<div class="fi-y" aria-hidden="true"><span>${rot(escala)}</span><span>${rot(escala/2)}</span><span>0</span></div>`:'';
+  const dados=lista.map((x,i)=>{
+    const on=x.k===E.period,parcial=x.k===M.current,off=!elegivel(x),v=x[k],temValor=x.n[k]>0;
+    const t=nomePeriodo(x.k)+' · '+titulo+' · '+(off?(real?'Mês futuro':'Mês encerrado'):!temValor?'Sem registros':k==='pagas'&&x.incompletas===x.n[k]?'Valor a conferir':br(v));
+    return markup(`data-fx-mes="${x.k}" aria-pressed="${on}" aria-label="${t}" title="${t}"`,`<span class="fi-via"><i style="height:${Math.min(100,100*v/escala)}%"></i></span>
+      <span>${months[i]}${parcial?'*':''}</span>`,'fi-mes'+(off?' fi-off':'')+(temValor&&v>0?' fi-tem':''));
+  }).join('');
+  const comparativo=!visivel?(real?'Mês futuro':'Mês encerrado'):!tem?(real?'Sem registros no mês':'Sem repasse previsto'):k==='pagas'&&mes.incompletas?count(mes.incompletas,'valor a conferir','valores a conferir'):destaque||count(mes.n[k],k==='vgv'?'venda':'lançamento',k==='vgv'?'vendas':'lançamentos');
+  const totalAno=total(lista,x=>x[k]),tag=real?'Acumulado de '+ano:'Previsto em '+ano;
+  const op=Object.entries(series).map(([id,[nome]])=>markup(`data-fx-serie="${id}" aria-pressed="${k===id}"`,nome,'fi-toggle')).join('');
+  return `<section id="fxTrend" class="fx-panel fi-trend" aria-labelledby="fiTitulo">
+    <div class="fi-title"><div><h2 id="fiTitulo">Evolução mensal · ${ano}</h2><span class="fx-muted">${legenda} · R$</span></div>
+    <div class="fi-switch" role="group" aria-label="Medida do gráfico">${op}</div></div>
+    <div class="fi-trend-body"><div class="fi-plot"><div class="fi-chart">${eixo}<div class="fi-bars" role="group" aria-label="${titulo} em ${ano}">${dados}</div>
+    ${pico?'':`<span class="fi-empty-chart">${real?'Sem valores registrados':'Sem repasses previstos'} em ${ano}${E.broker||E.builder?' com esses filtros':''}</span>`}</div>
+    <small class="fi-tip">Selecione um mês para ver os valores.${ano===M.current.slice(0,4)?' * Mês em andamento.':''}</small></div>
+    <div class="fi-spot" aria-live="polite"><div><span>${nomePeriodo(E.period)}</span>
+      <b>${!visivel||!tem||k==='pagas'&&mes.incompletas===mes.n[k]?'—':br(valor)}</b>
+      <small>${comparativo}</small></div><div><span>${tag}</span><strong>${br(totalAno)}</strong>
+      ${k==='pagas'&&lista.some(x=>x.incompletas)?'<small>Apenas valores informados</small>':''}</div>
+      ${tem?markup(`data-fx-detalhe="${kind}"`,'Ver lançamentos '+arrow,'fx-link'):''}</div></div>
+  </section>`;
+}
+function statusNav(){
+  if(document.body.dataset.tela!=='overview')return;
+  const pares=[['#nav [data-v="overview"]',!E.ind],['#nav [data-ind]',E.ind],['#mobileMore',E.ind],['#mobileNav [data-v="overview"]',!E.ind]];
+  for(const [q,ativo] of pares){
+    const b=document.querySelector(q);if(!b)continue;b.classList.toggle('active',ativo);
+    if(ativo)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+  }
+}
+function abrirIndicadores(visivel=true){
+  if(!allowed()||!M)return;
+  E.ind=visivel;E.analysis=false;
+  compose();window.scrollTo({top:0,behavior:'instant'});
+}
+function alterouPeriodo(k,origem){
+  if(!allowed()||!M||!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(k))return;
+  const veioDoFuturo=E.period>M.current;
+  E.period=k;
+  if(origem!=='serie'&&origem!=='barra'){
+    if(k>M.current)E.serie='previsto';
+    else if(veioDoFuturo&&E.serie==='previsto')E.serie='vgv';
+    else if(k<M.current&&E.serie==='previsto')E.serie='vgv';
+  }
+  E.escopo='mes';
+  if(origem==='barra')E.serieManual=true;
+  E.filter=E.serieManual?series[E.serie][2]:['recebido','historico'].includes(E.filter)?'recebido':'abertoMes';
+  root.RadarTelas?.definirPeriodo?.(k);
+  filterModel();
+}
+function serieSelecionada(k){
+  if(!Object.hasOwn(series,k))return;
+  E.serie=k;
+  if(!E.ind)select(series[k][2]);
+  E.serieManual=true;
+  $('fxTrend').outerHTML=grafico();
+  $('fxTrend').querySelector('[data-fx-serie="'+k+'"]')?.focus({preventScroll:true});
+}
+function composicao(label,valor,total,cor,sub){
+  const pct=total>0?Math.max(0,Math.min(100,100*valor/total)):0;
+  return `<div class="fi-part ${cor}"><div><span>${esc(label)}</span><b>${br(valor)}</b></div>
+    <span class="fi-track"><i style="width:${pct}%"></i></span><small>${esc(sub||percentual(valor,total))}</small></div>`;
+}
+function rankingAnual(lista,titulo,chave){
+  const max=lista[0]?.com||1;
+  return `<section class="fx-panel fi-panel"><h2>${titulo}</h2><span class="fx-muted">Comissão bruta gerada em ${E.period.slice(0,4)}</span>
+    <div class="fi-ranking">${lista.length?lista.slice(0,5).map((x,i)=>markup(`data-fx-pick="${chave}" data-fx-nome="${esc(x.nome)}"`,
+      `<span class="fi-pos">${i+1}</span><span class="fi-rank-name"><b>${esc(x.nome)}</b><small>${count(x.n,'venda','vendas')} · ${compact(x.vgv)} em VGV</small>
+      <span class="fi-track"><i style="width:${Math.max(0,100*x.com/max)}%"></i></span></span><strong>${br(x.com)} ${arrow}</strong>`,'fi-rank-row')).join(''):'<div class="fx-empty">Sem vendas para esses filtros.</div>'}</div></section>`;
+}
+function indicadores(){
+  const c=root.RadarContas,ano=Number(E.period.slice(0,4)),filtrado=!!(E.builder||E.broker);
+  const mapa=new Map(data.records.filter(x=>match(x.s,E)).map(x=>[x.s,x.sc]));
+  const t=root.RadarTelas,mirror={hoje:()=>M.today,vendas:()=>[...mapa.keys()],motor:{...t.motor,schedule:s=>mapa.get(s)}};
+  const cx=c.caixa(),caixaVisivel=!filtrado&&document.querySelector('#nav [data-v="caixa"]');
+  const extrato=caixaVisivel&&cx.M&&!cx.erro?c.extrato(cx.M,ano):null;
+  const ativos={...mirror,vendas:()=>mirror.vendas().filter(s=>iso(s.dataVenda||s.dataEntrada)<=M.today)};
+  const y=c.porAno(ativos,ano,extrato?.ate),a=y.tot;
+  const recompor=(items)=>total(items,x=>x.com);
+  const aberto={v:M.summary.aberto.com,emp:M.summary.aberto.emp,atr:M.summary.atraso.com,atrN:total(M.lists.atraso,x=>x.ps.length)};
+  for(const r of M.limits)aberto['d'+r.days]=recompor(r.rows);
+  const grupos=c.indicadores(y,extrato,aberto,M.today);
+  const mes=M.evolucao.find(z=>z.k===E.period);
+  const item=(nome,valor,sub)=>`<div class="fi-kpi"><span>${nome}</span><strong>${valor}</strong><small>${sub}</small></div>`;
+
+  const cab=item('VGV · '+ano,br(a.vgv),count(a.n,'contrato ativo','contratos ativos'))+item('Comissão bruta',br(a.com),a.vgv?percentual(a.com,a.vgv)+' do VGV':'Sem VGV no ano')+
+    item('Parte da Fortal',br(a.emp),'Após divisão com a equipe')+item('Ticket médio',a.n?br(a.vgv/a.n):'—',count(a.dn,'distrato','distratos')+' no ano');
+  const atr=M.summary.atraso,pend=M.summary.pendente;
+  const pos=(k,n,v,d,t)=>`<section class="fx-tile fx-${t}">${markup(`data-fx-detalhe="${k}"`,`<span class="fx-tag">${n} ${arrow}</span><strong>${v}</strong><small>${d}</small>`,'fx-card')}</section>`;
+  const paineis=grupos.filter(([nome])=>nome!=='Recebimento').map(([nome,items])=>{
+    const tt=nome==='Caixa'?'Saldo no extrato':nome==='Resultado'?'Resultado operacional':nome;
+    return `<section class="fx-panel fi-panel fi-facts"><h3>${esc(tt)}</h3>${items.map(o=>`<details data-indicador="${esc(o.n)}"><summary><span>${esc(o.n)}</span><b>${esc(o.v)}</b></summary><p>${esc(o.c)}${o.x?' · '+esc(o.x):''}</p></details>`).join('')}</section>`;
+  }).join('');
+  const folga=caixaVisivel?extrato?'Extrato da empresa de '+date(extrato.de)+' a '+date(extrato.ate)+'.':cx.pedindo?'Consultando o resumo do Caixa…':cx.erro?'Não foi possível consultar o Caixa.':'Sem extrato da empresa neste ano.':filtrado?'Retire os filtros de corretor e construtora para consultar os resultados gerais da empresa.':'';
+  const liquidado=Math.max(0,a.rec),falta=Math.max(0,a.com-a.rec);
+  return `<div class="fi-strip fx-strip">${cab}</div>${grafico()}
+    <section class="fx-panel fi-panel fi-recap"><h2>${nomePeriodo(E.period)}</h2>
+    <div class="fi-details">${[
+      ['vendas','Vendas',mes.n.vgv],['gerada','Comissão gerada',br(mes.comissao)],['pagas','Entradas confirmadas',contracts(mes.n.pagas)],['recebido','Recebido pela Fortal',br(mes.recebido)],['planejado','Repasse previsto',br(mes.previsto)]
+    ].map(([k,n,v])=>markup(`data-fx-detalhe="${k}"`,`<span>${n}</span><b>${v} ${arrow}</b>`,'fi-detail')).join('')}</div></section>
+    <div class="fi-grid">
+      <section class="fx-panel fi-panel"><h2>Divisão das comissões</h2><span class="fx-muted">Vendas ativas de ${ano} · ${br(a.com)} em comissão</span>
+      ${composicao('Fortal',a.emp,a.com,'fi-green')+composicao('Corretores',a.com-a.emp,a.com,'fi-blue')}</section>
+      <section class="fx-panel fi-panel"><h2>Quanto já entrou</h2><span class="fx-muted">Comissão bruta das vendas de ${ano}, apurada até ${date(M.today)}</span>
+      ${composicao('Recebido',liquidado,a.com,'fi-green')+composicao('Saldo das vendas do ano',falta,a.com,'fi-gold')}</section>
+    </div>
+    <div class="fi-title fi-asof"><div><h2>Carteira em aberto</h2><span class="fx-muted">Posição em ${date(M.today)} · todos os anos · parte da Fortal</span></div>${button('falta','Receber e cobrar '+arrow,'fx-link')}</div>
+    <div class="fx-cards">
+    ${pos('aberto','Saldo total',br(M.summary.aberto.emp),contracts(M.summary.aberto.n),'blue')}
+    ${pos('pendente','Cliente pagou, falta receber',br(pend.emp),contracts(pend.n),'green')}
+    ${pos('atraso','Repasse em atraso',br(atr.emp),M.summary.aberto.emp?percentual(atr.emp,M.summary.aberto.emp)+' do saldo em aberto':'Sem saldo em aberto','red')}
+    ${pos('previsao','Próximos 30 dias',br(somaPrevisao(M.limits[0])),'Inclui valores condicionais','amber')}
+    </div>
+    <div class="fi-grid">${rankingAnual(y.cor,'Corretores · '+ano,'broker')}${rankingAnual(y.proj,'Construtoras · '+ano,'builder')}</div>
+    <div class="fi-title fi-asof"><div><h2>Indicadores de ${ano}</h2><span class="fx-muted">Selecione um indicador para conferir o cálculo. ${esc(folga)}</span></div></div>
+    <div class="fi-grid fi-fact-grid">${paineis||'<div class="fx-panel fi-panel">Sem indicadores anuais para esta seleção.</div>'}</div>`;
+}
+
 function metric(k,t,v,n){
   return chip(k,`<span>${t} ${arrow}</span><strong>${moneyText(v)}</strong><small>${n}</small>`,'fx-metric');
 }
@@ -161,7 +332,7 @@ function kpis(){
   const c=M.summary,month=monthLabel(E.period);
   const m=metric('vendas','VGV · '+month,c.vendas.value,contracts(c.vendas.n))+
     metric('recebido','Recebido · '+month,c.recebido.emp,'Parte da Fortal')+
-    metric('aberto','Comissão em aberto',c.aberto.emp,'Parte da Fortal · '+contracts(c.aberto.n))+
+    metric('aberto','Em aberto · geral',c.aberto.emp,'Parte da Fortal · '+contracts(c.aberto.n))+
     metric('repasse','A repassar à equipe',c.repasse.value,contracts(c.repasse.n)+' com saldo');
   const card=(k,color,title,v,d)=>chip(k,`<span class="fx-tag">${title}${arrow}</span><strong>${v}</strong><small>${d}</small>`,'fx-card fx-'+color);
   const unpaid=card('clientes','red','Clientes em atraso',contracts(c.clientes.n),br(c.clientes.emp)+' em comissão Fortal');
@@ -178,12 +349,28 @@ function kpis(){
     <section class="fx-tile fx-blue">${coming}<div class="fx-under">${c.confirmado.lines?'Próximo em '+date(M.lists.confirmado[0].ref):'Sem repasses agendados'}</div></section>
   </div>`;
 }
+function carteira(){
+  const s=M.summary;
+  const mensal=E.escopo==='mes',ab=mensal?'abertoMes':'aberto',rec=mensal?'recebido':'historico';
+  const resumo=(k,nome,cor)=>markup(`data-fx-saldo="${k}" aria-pressed="${E.filter===k}"`,
+    `<span>${nome} ${arrow}</span><strong>${br(s[k].emp)}</strong><small>Bruta ${br(s[k].com)}</small>`,'fi-balance '+cor);
+  const escopo=(k,nome)=>markup(`data-fx-escopo="${k}" aria-pressed="${E.escopo===k}"`,nome,'fi-toggle');
+  const aviso=mensal?'Em aberto pela previsão de repasse. Recebidas pela data da baixa.':
+    'Os repasses programados são previsões. A entrada paga não confirma as demais parcelas.';
+  const saldo=!mensal&&s.residual.lines?chip('residual','Revisar saldo sem parcelas · '+br(s.residual.value)+' brutos','fx-link'):'';
+  return `<section class="fi-wallet" aria-label="Comissões">
+    <div class="fi-title"><h3>Comissões · parte da Fortal</h3><div class="fi-switch" role="group" aria-label="Período das comissões">
+    ${escopo('tudo','Todo o período')+escopo('mes',monthLabel(E.period))}</div></div>
+    <div class="fi-balances">${resumo(ab,'Em aberto','fi-blue')+resumo(rec,'Já recebido','fi-green')}</div>
+    <small>${aviso}</small>${saldo}
+    ${!mensal&&s.baixasSemData.lines&&['historico','baixasSemData'].includes(E.filter)?chip('baixasSemData',count(s.baixasSemData.lines,'baixa sem data','baixas sem data')+' · conferir','fx-link'):''}</section>`;
+}
 function queueHeader(){
   const s=M.summary;
-  const quick=[['prioridades','Prioridades'],['semdata','Sem data'],['pendente','Cliente pagou'],['cliente','A vencer']];
+  const quick=[['prioridades','Prioridades'],['semdata','Sem data'],['pendente','Cliente pagou'],...(s.programado.lines?[['programado','Programados']]:[]),['cliente','A vencer']];
   const more=choices.map(k=>opt(k,names[k],E.filter)).join('');
   const ageFilter=['prioridades','atraso','clientes','entrada','parcela'].includes(E.filter);
-  return `<div class="fx-headrow"><div><h2>${esc(names[E.filter])}${['vendas','pagas','recebido'].includes(E.filter)?' · '+monthLabel(E.period):E.filter==='previsao'?' · '+forecastLabel():''}</h2>
+  return carteira()+`<div class="fx-headrow"><div><h2>${esc(names[E.filter])}${['vendas','pagas','recebido','gerada','planejado','abertoMes'].includes(E.filter)?' · '+monthLabel(E.period):E.filter==='previsao'?' · '+forecastLabel():''}</h2>
     <span class="fx-muted" role="status" id="fxResultCount"></span></div>${button('falta','Cobranças ›','fx-link')}</div>
     <div class="fx-tabs">${quick.map(([k,t])=>chip(k,t+` <b>${s[k].n}</b>`)).join('')}</div>
     <div class="fx-tools"><input id="fxSearch" type="search" value="${esc(E.q)}" placeholder="Buscar na lista" aria-label="Buscar na lista">
@@ -200,14 +387,15 @@ function queueRows(){
   if(E.sort==='nome')xs.sort((a,b)=>byName(label(a.s.cliente),label(b.s.cliente)));
   if(E.sort==='cedo')xs.sort(soonest);
   visible=xs.slice(0,E.limit);
-  const special=['vendas','pagas','repasse','residual'].includes(E.filter);
-  const totalLabel=special?{vendas:'VGV',pagas:'Entradas informadas',repasse:'A repassar',residual:'Saldo bruto'}[E.filter]:'Parte Fortal';
+  const special=['vendas','gerada','pagas','repasse','residual'].includes(E.filter);
+  const totalLabel=special?{gerada:'Comissão bruta',vendas:'VGV',pagas:'Entradas informadas',repasse:'A repassar',residual:'Saldo bruto'}[E.filter]:'Parte Fortal';
   const amount=total(xs,special?x=>x.value:emp);
   const amountLabel=E.filter==='pagas'&&xs.length&&xs.every(x=>x.value==null)?'Valores a conferir':totalLabel+' '+br(amount);
   const sub=$('fxResultCount');
-  if(sub)sub.textContent=contractCount(xs)+' · '+amountLabel+(E.filter==='previsao'&&E.projectionType!=='all'?(E.projectionType==='sure'?' · cliente pagou':' · condicional'):'');
+  if(sub)sub.textContent=contractCount(xs)+' · '+amountLabel+(E.filter==='previsao'&&E.projectionType!=='all'?(E.projectionType==='sure'?' · cliente pagou':E.projectionType==='programado'?' · programado pela construtora':' · condicional'):'');
   const more=xs.length>visible.length?markup('data-ex-more','Mostrar mais ('+(xs.length-visible.length)+')','fx-link'):'';
-  const none=`<div class="fx-empty">${q||age?'Nenhum resultado para estes filtros.':'Nenhum registro nesta seleção.'} ${q||age?button('resetSearch','Limpar busca','fx-link'):''}</div>`;
+  const semRegistro=['vendas','recebido','pagas','gerada','planejado','abertoMes'].includes(E.filter)?'Sem registros em '+nomePeriodo(E.period).toLowerCase()+' para esta seleção.':'Nenhum registro nesta seleção.';
+  const none=`<div class="fx-empty">${q||age?'Nenhum resultado para estes filtros.':semRegistro} ${q||age?button('resetSearch','Limpar busca','fx-link'):''}</div>`;
   return visible.length?`<div class="fx-row fx-colheads" aria-hidden="true"><span>Cliente e unidade</span><span>Situação</span><span>${totalLabel}</span><span></span></div>${visible.map(line).join('')}${more?`<div class="fx-more">${more}</div>`:''}`:none;
 }
 function line(x,i){
@@ -221,9 +409,10 @@ function line(x,i){
   }
   if(k==='semdata'){text=x.grupo==='financ'?'Financiamento':'Pedir cronograma';note=x.pagou?'Cliente pagou em '+dm(x.pagou):'Data a definir';detail='Bruta '+br(x.com);}
   if(k==='confirmado'){text='No prazo';note=x.ref===M.today?'Repasse hoje':'Até '+date(x.ref);detail='Bruta '+br(x.com);}
+  if(k==='gerada'){text='Comissão gerada';detail='VGV '+br(s.valorImovel);}
   if(k==='vendas'){text='Venda ativa';detail='Comissão '+br(x.sc.total);}
   if(k==='pagas'){text=x.state;color=x.state.includes('atrasado')||x.state.includes('vencida')?'red':x.state.includes('sem data')?'amber':x.state.includes('recebida')?'green':'blue';note='Entrada em '+dm(x.ref);detail='Em aberto '+br(x.emp);}
-  if(k==='recebido'){text='Recebido';detail='Bruta '+br(x.com);}
+  if(k==='recebido'){text='Recebido';if(!x.ref)note='Baixa sem data';detail='Bruta '+br(x.com);}
   if(k==='repasse'){text='A repassar';note=x.ref?'Recebido em '+dm(x.ref):'Recebido sem data';detail='Parte do corretor';}
   if(k==='residual'){text='Rever parcelas';note='Sem cronograma';detail='Valor bruto';}
   if(k==='aberto'){
@@ -231,6 +420,12 @@ function line(x,i){
     color=late?'red':!x.ref?'amber':x.sure?'blue':'amber';
     text=late?(x.sure?'Repasse atrasado':'A conferir'):!x.ref?'Sem data':x.sure?'No prazo':'Condicional';
     detail=String(p.tipo||'Comissão');
+    if(p.status==='aguardando'){text='Aguarda entrada';color='amber';}
+    if(p.status==='cliente'){text='Parcela a conferir';color='red';note='Venceu em '+date(p.dataCliente);}
+    if(x.fase==='programado'){
+      color=late?'amber':'blue';text=late?'Conferir repasse':'Programado';
+      note='Previsto · '+date(x.ref);detail='Repasse '+(p.idx+1)+' · sem confirmação';
+    }
   }
   const project=[s.construtora,s.empreendimento&&key(s.empreendimento)!==key(s.construtora)?s.empreendimento:'',s.unidade?'Un. '+s.unidade:''].filter(Boolean).join(' · ');
   return markup(`data-ex-case="${i}"`,`<span class="fx-person"><b>${esc(label(s.cliente))}</b><small>${esc(project||'Sem unidade')}</small><small>${esc(label(s.corretor))}</small></span>
@@ -263,33 +458,42 @@ function rankingRows(){
     ${agent?button('brokers','Desempenho da equipe ›','fx-link'):button('falta','Ver cobranças ›','fx-link')}</div>`;
 }
 function forecast(){
-  const f=projection(),max=Math.max(1,...M.calendar.map(x=>x.sure+x.maybe));
-  const list=M.limits.map(x=>markup(`data-ex-range="${x.days}" aria-pressed="${x===f}"`,`<span>${x.days} dias</span><b>${reais(x.sure+x.maybe)}</b>`,'fx-range')).join('');
+  const f=projection(),max=Math.max(1,...M.calendar.map(x=>somaPrevisao(x)));
+  const list=M.limits.map(x=>markup(`data-ex-range="${x.days}" aria-pressed="${x===f}"`,`<span>${x.days} dias</span><b>${reais(somaPrevisao(x))}</b>`,'fx-range')).join('');
   const bar=M.calendar.map(x=>{
-    const h=x.sure+x.maybe,txt=monthLabel(x.k);
-    return markup(`data-ex-month="${x.k}" aria-pressed="${x===f}" aria-label="${txt}, ${br(h)}" title="${txt} · ${br(h)}"`,`<span class="fx-track"><span class="fx-stack" style="height:${100*h/max}%"><i style="flex:${x.maybe}"></i><i style="flex:${x.sure}"></i></span></span><span>${txt}</span>`,'fx-bar-button');
+    const h=somaPrevisao(x),txt=monthLabel(x.k);
+    return markup(`data-ex-month="${x.k}" aria-pressed="${x===f}" aria-label="${txt}, ${br(h)}" title="${txt} · ${br(h)}"`,`<span class="fx-track"><span class="fx-stack" style="height:${100*h/max}%"><i style="flex:${x.maybe}"></i><i style="flex:${x.programado}"></i><i style="flex:${x.sure}"></i></span></span><span>${txt}</span>`,'fx-bar-button');
   }).join('');
   const option=(k,name,amount)=>markup(`data-ex-projection="${k}"`,`<span>${name}</span><b>${br(amount)} ${arrow}</b>`,'fx-fv fx-'+k);
-  const outs=[['atraso','Repasses atrasados'],['indefinido','Sem data'],['revisar','Data passada, cliente a confirmar'],['residual','Saldo bruto sem parcelas']].filter(([k])=>M.summary[k].lines);
+  const outs=[['atraso','Repasses atrasados'],['indefinido','Sem data'],['revisar','Previsão passada sem confirmação'],['residual','Saldo bruto sem parcelas']].filter(([k])=>M.summary[k].lines);
   return `<div class="fx-headrow"><div><h2>Previsão de recebimentos</h2><span class="fx-muted">Parte da Fortal a partir de ${date(M.today)} · próximos 12 meses</span></div>${button('installments','Cronograma ›','fx-link')}</div>
     <div class="fx-outlook"><div class="fx-chart-main"><div class="fx-ranges">${list}</div><div class="fx-chart">${bar}</div></div>
     <div class="fx-breakdown"><h3>${esc(forecastLabel())}</h3>
-    ${option('sure','Pago pelo cliente ou programado',f.sure)}${option('maybe','Depende do cliente',f.maybe)}${option('all','Total previsto',f.sure+f.maybe)}</div></div>
+    ${option('sure','Cliente pagou',f.sure)}${f.programado?option('programado','Programado pela construtora',f.programado):''}${option('maybe','Depende do cliente',f.maybe)}${option('all','Total previsto',somaPrevisao(f))}</div></div>
     ${outs.length?`<div class="fx-excluded"><span>Fora da previsão</span>${outs.map(([k,n])=>chip(k,n+' · '+br(k==='residual'?M.summary[k].value:M.summary[k].emp))).join('')}</div>`:''}`;
 }
 function compose(){
   const el=$('fortalExecutivo');
   if(!el||!M)return;
+  if(['aberto','historico','baixasSemData'].includes(E.filter))E.escopo='tudo';
+  if(['abertoMes','recebido'].includes(E.filter))E.escopo='mes';
   const header=mainHeader();
-  el.innerHTML=header+`<div class="fx-content">${filters()}${kpis()}
+  statusNav();
+  if(E.ind){
+    el.innerHTML=header+`<div class="fx-content fi-content">${filters()}${indicadores()}</div>`;
+    setAnalysis(false,true);return;
+  }
+  el.innerHTML=header+`<div class="fx-content">${filters()}${kpis()}${grafico()}
     <div class="fx-work">
       <section class="fx-panel fx-queue" id="fxQueue" tabindex="-1"><div id="fxQueueHead">${queueHeader()}</div><div id="fxQueueRows"></div></section>
       <section class="fx-panel fx-roster" id="fxTeam"><div id="fxRankHead">${rankingHead()}</div><div id="fxRankRows">${rankingRows()}</div></section>
     </div><section class="fx-panel fx-future" id="fxForecast">${forecast()}</section>
-    <div class="fx-info">A fila acompanha contratos com comissão pendente. O mês selecionado vale para vendas, entradas pagas e comissões recebidas. As pendências e a previsão usam a posição de hoje. A parte da Fortal já desconta a participação do corretor e ainda não desconta impostos ou despesas.</div></div>`;
-  $('fxQueueRows').innerHTML=queueRows();setAnalysis(E.analysis);
+    <div class="fx-info">O mês selecionado vale para vendas, entradas pagas, recebimentos e repasses com previsão nesse mês. As pendências e a previsão usam a posição de hoje. A parte da Fortal já desconta a participação do corretor e ainda não desconta impostos ou despesas. Baixas sem data entram apenas no histórico.</div></div>`;
+  $('fxQueueRows').innerHTML=queueRows();setAnalysis(E.analysis,true);
 }
-function setAnalysis(on){
+function setAnalysis(on,refresh=false){
+  if(!refresh&&E.ind){E.ind=false;E.analysis=false;if(M&&allowed())compose();}
+  if(on&&!refresh&&M)root.RadarPainel?.periodo?.(E.period,true);
   E.analysis=!!on;
   document.body.classList.toggle('exec-detalhes',E.analysis);
   const el=$('fortalExecutivo');if(!el)return;
@@ -308,6 +512,9 @@ function updateQueue(){
 }
 function select(k,go=false){
   if(!choices.includes(k))return;
+  if(['aberto','historico','baixasSemData'].includes(k))E.escopo='tudo';
+  if(['abertoMes','recebido','pagas','vendas','gerada','planejado'].includes(k))E.escopo='mes';
+  E.serieManual=Object.values(series).some(z=>z[2]===k)&&series[E.serie][2]===k;
   Object.assign(E,{filter:k,q:'',limit:7,age:'',sort:''});
   if(k!=='previsao')E.projectionType='all';
   updateQueue();
@@ -325,9 +532,14 @@ function openLine(x,i){
   }else root.RadarCronograma.detalhe(x.s.id,x.idx??0,`#fortalExecutivo [data-ex-case="${i}"]`);
 }
 function route(k){
-  if(k==='team'||k==='forecast'){jump(k==='team'?$('fxTeam'):$('fxForecast'));return;}
+  if(k==='indicadores'||k==='home'){abrirIndicadores(k==='indicadores');return;}
+  if(k==='team'||k==='forecast'){
+    if(E.ind)abrirIndicadores(false);jump(k==='team'?$('fxTeam'):$('fxForecast'));return;}
   if(k==='new'){if(role()==='admin')$('btnNew')?.click();return;}
-  if(k==='clear'){E.period=M.current;E.broker='';E.builder='';filterModel();return;}
+  if(k==='clear'){
+    const ind=E.ind;E={...fresh(),ind,period:M.current};
+    root.RadarTelas?.definirPeriodo?.(E.period);filterModel();return;
+  }
   if(k==='resetSearch'){select(E.filter);return;}
   if(k==='falta'){root.RadarReceber.abrir(['clientes','parcela','entrada'].includes(E.filter)?'vencida':E.filter==='cliente'?'avencer':'falta','');return;}
   if(k==='installments'){root.RadarCronograma.abrir('tudo');return;}
@@ -338,8 +550,37 @@ function bind(el){
   el.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b||!allowed())return;
     const d=b.dataset;
+    if('fxMes' in d){
+      alterouPeriodo(d.fxMes,'barra');
+      $('fxTrend')?.querySelector('[data-fx-mes="'+d.fxMes+'"]')?.focus({preventScroll:true});return;
+    }
+    if('fxSaldo' in d){
+      select(d.fxSaldo);E.serieManual=false;
+      el.querySelector('[data-fx-saldo="'+d.fxSaldo+'"]')?.focus({preventScroll:true});return;
+    }
+    if('fxEscopo' in d){
+      const rec=['recebido','historico'].includes(E.filter);
+      select(d.fxEscopo==='mes'?(rec?'recebido':'abertoMes'):(rec?'historico':'aberto'));E.serieManual=false;
+      el.querySelector('[data-fx-escopo="'+d.fxEscopo+'"]')?.focus({preventScroll:true});return;
+    }
+    if('fxSerie' in d){serieSelecionada(d.fxSerie);return;}
+    if('fxDetalhe' in d){
+      if(d.fxDetalhe==='previsao'){E.projection='30';E.projectionType='all';}
+      if(E.ind){E.ind=false;compose();}
+      select(d.fxDetalhe,true);return;
+    }
+    if('fxPick' in d){
+      const k=d.fxPick;if(!['broker','builder'].includes(k))return;
+      const campo=k==='broker'?'corretor':'construtora';
+      const x=data.records.find(({s})=>match(s,E)&&key(s[campo]||'Sem nome')===key(d.fxNome));
+      if(!x)return;const nome=label(x.s[campo]);E[k]=E[k]===nome?'':nome;filterModel();window.scrollTo({top:0});return;
+    }
     if('exAnalysis' in d){setAnalysis(!E.analysis);return;}
-    if('exFilter' in d){select(d.exFilter,!b.closest('#fxQueue'));return;}
+    if('exFilter' in d){
+      const tipo=Object.keys(series).find(k=>series[k][2]===d.exFilter);
+      if(tipo){E.serie=tipo;$('fxTrend').outerHTML=grafico();}
+      select(d.exFilter,!b.closest('#fxQueue'));return;
+    }
     if('exRoute' in d){route(d.exRoute);return;}
     if('exCase' in d){openLine(visible[+d.exCase],+d.exCase);return;}
     if('exMore' in d){E.limit+=12;$('fxQueueRows').innerHTML=queueRows();return;}
@@ -351,6 +592,7 @@ function bind(el){
     if('exActor' in d){
       const x=ranked[+d.exActor];if(!x)return;
       const k=E.ranking==='brokers'?'broker':'builder';E[k]=E[k]===x.name?'':x.name;
+      E.serieManual=false;
       E.filter=E[k]?(x.late?'prioridades':x.open?'aberto':x.payout?'repasse':x.paid?'recebido':'vendas'):'prioridades';
       filterModel();el.scrollIntoView({block:'start'});return;
     }
@@ -367,12 +609,20 @@ function bind(el){
   });
   el.addEventListener('change',e=>{
     const id=e.target.id,v=e.target.value;
-    if(['fxBroker','fxBuilder','fxPeriod'].includes(id)){
+    if(id==='fxPeriod'||id==='fxYear'){
+      const k=id==='fxPeriod'?v:v+E.period.slice(4);
+      alterouPeriodo(k,'select');$(id)?.focus({preventScroll:true});return;
+    }
+    if(['fxBroker','fxBuilder'].includes(id)){
       E[{fxBroker:'broker',fxBuilder:'builder',fxPeriod:'period'}[id]]=v;
-      if(id==='fxPeriod'&&!['pagas','vendas','recebido'].includes(E.filter))E.filter='recebido';
+
       filterModel();$(id)?.focus({preventScroll:true});return;
     }
-    if(id==='fxKind')select(v);
+    if(id==='fxKind'){
+      const tipo=Object.keys(series).find(k=>series[k][2]===v);
+      if(tipo){E.serie=tipo;$('fxTrend').outerHTML=grafico();}
+      select(v);
+    }
     if(id==='fxAge'||id==='fxOrder'){if(id==='fxAge')E.age=v;else E.sort=v;E.limit=7;$('fxQueueRows').innerHTML=queueRows();}
     if(id==='fxRankSort'){E.rankSort=v;$('fxRankRows').innerHTML=rankingRows();}
   });
@@ -381,6 +631,9 @@ function clear(){
   $('fortalExecutivo')?.remove();E=fresh();M=null;data=null;visible=[];ranked=[];resume=false;
   document.body.classList.remove('exec-ativo','exec-detalhes');
 }
+root.addEventListener('radar-resultado',()=>{
+  if(M&&E.ind&&allowed()&&document.body.dataset.tela==='overview')compose();
+});
 root.FortalExecutivo={
   desenhar(){
     const sec=$('sec-overview');if(!sec)return;
@@ -403,6 +656,9 @@ root.FortalExecutivo={
     }catch(e){console.error('Painel executivo',e);clear();}
   },
   mostrarAnalises:setAnalysis,
+  mostrarIndicadores:()=>abrirIndicadores(true),
+  periodo(k){if(E.period!==k)alterouPeriodo(k,'analise');},
+  emIndicadores:()=>E.ind,
   limpar:clear
 };
 })(typeof window==='undefined'?globalThis:window);

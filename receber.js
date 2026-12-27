@@ -26,6 +26,8 @@ const prazoEntrada = cfg => { const n = Math.round(Number(cfg && cfg.prazoEntrad
 const vencEntrada = (s, hoje, p) => (s.entradaCombinada && s.entradaCombinada.data) || s.dataEntrada || addD(s.dataVenda || hoje, p);
 const quemPaga = (t, s) => { const f = RG ? RG.ficha(t.config(), s.construtora) : null; return f && f.quem && (s.programado && s.programado.length || s.jeito === 'cronograma') ? f.quem : ''; };
 const nomeDa = p => p.idx === 0 && !p.semEntrada ? 'Entrada' : p.tipo;
+const parcelaProgramada=p=>p.programado&&!p.boleto&&(p.idx>0||p.semEntrada);
+const semEntrada=p=>p.semEntrada&&(p.fluxo||parcelaProgramada(p))&&!p.saldoFluxo;
 function juntar(t){
   const hoje = t.hoje(), m = t.motor, prazo = prazoEntrada(t.config()), fim = addD(hoje, HORIZONTE), L = {falta: [], vencida: [], avencer: []};
   for(const s of (t.vendas() || [])){
@@ -33,22 +35,26 @@ function juntar(t){
     const sc = m.schedule(s); if(sc.distrato) continue;
     const ab = sc.list.filter(p => !p.pago && !p.saldoFluxo && p.comissao > 0.005); if(!ab.length) continue;
     const x = (lista, grupo, tipo, ps, ref, extra) => { const o = Object.assign({k: `${lista}:${s.id}`, lista, grupo, tipo, s, sc, ps, ref, dias: ref ? dias(ref, hoje) : 0, com: S(ps, p => p.comissao), emp: S(ps, p => p.empresa)}, extra); L[lista].push(o); return o; };
-    if(s.entradaPaga === false && !sc.list.some(p=>p.fluxo&&p.semEntrada&&!p.saldoFluxo)){ // a comissão toda da venda espera a entrada
+    if(s.entradaPaga === false && !sc.list.some(semEntrada)){ // a comissão toda da venda espera a entrada
       const v = vencEntrada(s, hoje, prazo), d = dias(v, hoje);
       if(d > 0) x('vencida', d > VELHA ? 'velha' : 'recente', 'entrada', ab, v);
       else if(v <= fim) x('avencer', semana(v, hoje), 'entrada', ab, v);
       continue;
     }
-    const cli = ab.filter(p => p.status === 'cliente').sort((a, b) => a.dataCliente.localeCompare(b.dataCliente));
+    const cli = ab.filter(p => !parcelaProgramada(p) && p.status === 'cliente').sort((a, b) => a.dataCliente.localeCompare(b.dataCliente));
     if(cli.length){ const d = dias(cli[0].dataCliente, hoje); x('vencida', d > VELHA ? 'velha' : 'recente', 'parcela', cli, cli[0].dataCliente); }
     const pg = ab.filter(p => p.clientePagou && confirmacao(s,p)).sort((a, b) => (a.dataRecebimento || '9').localeCompare(b.dataRecebimento || '9'));
     if(pg.length){
       // cada pagamento no seu grupo: quem tem um atrasado e outro no prazo aparece nos dois, e o total conta os dois
       const G = [['atrasou', p => p.status === 'atrasado'], [m.regra && m.regra(s.construtora).modo === 'financiamento' || pg.some(p => !p.dataRecebimento && p.tipo === 'Financiamento') ? 'financ' : 'cronograma', p => !p.dataRecebimento], ['prazo', p => p.dataRecebimento <= fim], ['depois', () => true]];
       let resto = pg; const vao = G.map(([g, f]) => { const ps = resto.filter(f); resto = resto.filter(p => !ps.includes(p)); return [g, ps]; }).filter(y => y[1].length);
-      vao.forEach(([g, ps], i) => { const o = x('falta', g, 'pago', ps, ps[0].dataRecebimento || '', {pagou: ps[0].dataClientePagou || ps[0].dataCliente || ''}); if(i) o.k += ':' + g; });
+      vao.forEach(([g, ps], i) => {
+        const p=ps[0], pagou=parcelaProgramada(p)?s.clientePagou?.[p.idx]?.data:p.dataClientePagou||p.dataCliente;
+        const o=x('falta',g,'pago',ps,p.dataRecebimento||'',{pagou:pagou||''});
+        if(i)o.k+=':'+g;
+      });
     }
-    const av = ab.filter(p => !p.saldoFluxo && !p.clientePagou && p.status !== 'cliente' && p.dataCliente && p.dataCliente >= hoje && p.dataCliente <= fim).sort((a, b) => a.dataCliente.localeCompare(b.dataCliente));
+    const av = ab.filter(p => !parcelaProgramada(p) && !p.saldoFluxo && !p.clientePagou && p.status !== 'cliente' && p.dataCliente && p.dataCliente >= hoje && p.dataCliente <= fim).sort((a, b) => a.dataCliente.localeCompare(b.dataCliente));
     if(av.length) x('avencer', semana(av[0].dataCliente, hoje), 'parcela', av, av[0].dataCliente);
   }
   return {hoje, fim, L};
@@ -160,7 +166,7 @@ body[data-tela="receber"] .main{padding:0}
 #raReceber .rc-wrap :is(input,select){background:var(--paper);color:var(--fg);border:1px solid var(--line);height:38px;padding:0 9px;font-size:13px;border-radius:8px;text-overflow:ellipsis;width:100%}
 #raReceber .rc-wrap input::placeholder{color:var(--mut)}
 #raReceber .rc-wrap select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.rc-strip,.rc-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.rc-strip,.rc-cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
 .rc-strip{background:linear-gradient(110deg,#132a47 0%,#1d395b 56%,#1b3454);border-radius:14px;color:#f8fbff;border:1px solid #314e70;box-shadow:var(--shade);overflow:hidden}
 .rc-cards{gap:10px;grid-template-columns:repeat(6,minmax(0,1fr))}
 .rc-wrap [data-tom="red"]{--cor:var(--red);--bgc:var(--red-bg)}
@@ -182,6 +188,7 @@ body[data-tela="receber"] .main{padding:0}
 .rc-cards small,.rc-legenda,.rc-nav,.rc-export small,.rc-tot span{color:var(--mut);font-size:12px}
 #raReceber .rc-cards button[aria-pressed=true]{border-color:var(--cor);box-shadow:0 0 0 1px var(--cor);background:var(--bgc)}
 .rc-legenda{margin-top:-4px}
+.rc-explica{padding:10px 14px;border-left:3px solid var(--cor);background:var(--bgc);color:var(--fg);font-size:13px;line-height:1.5}
 .rc-bar,.rc-tot,.rc-foot{padding:12px 16px}
 .rc-bar{border-bottom:1px solid var(--line);gap:12px}
 .rc-bar>div{min-width:0;max-width:100%}
@@ -193,6 +200,12 @@ body[data-tela="receber"] .main{padding:0}
 .rc-export span{font-size:12px;color:var(--pick);width:100%;text-align:right}
 .rc-tot b,.rc-export b{font-size:14px}
 .rc-tot span{margin-left:4px}
+.rc-atalhos{display:flex;flex-wrap:wrap;gap:5px}
+#raReceber .rc-tot [data-previstos]{background:var(--amber-bg);color:var(--amber);border-color:transparent}
+#raReceber .rc-tot [data-previstos]:hover{border-color:currentColor}
+.rc-tot .rc-periodo{display:block;margin:3px 0 0;color:var(--fg);font-size:13px;font-weight:600}
+#raReceber .rc-tot [data-repasses]{background:var(--blue-bg);color:var(--blue);border-color:transparent}
+#raReceber .rc-tot [data-repasses]:hover{border-color:currentColor}
 .rc-nav{gap:6px}
 #raReceber .rc-nav button{padding:0 10px;min-height:30px;font:400 21px/1 var(--letra)}
 .rc-foot{justify-content:flex-end;border-top:1px solid var(--line)}
@@ -200,6 +213,7 @@ body[data-tela="receber"] .main{padding:0}
 .rc-row>span{min-width:0;overflow-wrap:anywhere}
 .rc-row b{font-weight:650}
 .rc-row small{display:block;margin-top:4px;color:var(--mut);font-size:12px;line-height:1.3}
+.rc-data .rc-previsto{margin:0 0 2px;font-weight:600;color:var(--fg)}
 .rc-pessoa b,.rc-valor b{font-size:14px}
 .rc-etapa b{display:inline-block;border-radius:6px;padding:4px 7px;color:var(--cor);background:var(--bgc);font-size:12px;line-height:1.25}
 .rc-valor,.rc-head>span:nth-last-child(-n+2){text-align:right}
@@ -225,7 +239,8 @@ body[data-tela="receber"] .main{padding:0}
 }
 @container(max-width:900px){
  .rc-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
- .rc-strip button:nth-child(3):before{display:none}
+ .rc-strip button:nth-child(odd):before{display:none}
+ .rc-strip button:last-child{grid-column:1/-1}
  .rc-strip button:nth-child(n+3){border-top:1px solid #ffffff25}
  .rc-filtros{grid-template-columns:1fr 1fr 1fr}
  .rc-filtros label:nth-child(4){grid-column:1/3}
@@ -311,12 +326,21 @@ const CLASSES = {
   entrada:['Entrada a confirmar','amber','Conferir entrada'],
   parcela:['Parcela vencida','red','Conferir parcela'],
   espera:['Aguardando repasse','blue','Ver repasse'],
+  programado:['Repasse programado','amber','Conferir fluxo'],
   futuro:['Parcelas a vencer','blue','Lembrar cliente'],
   recebido:['Comissão recebida','green','Ver recebimento'],
   revisar:['A revisar','amber','Revisar venda']
 };
-const FILTROS = {tudo:'Todas as situações',aberto:'Total em aberto',falta:'Cliente pagou, falta receber',cliente:'Depende do cliente',vencida:'Vencidas do cliente',avencer:'A vencer em 30 dias',semdata:'Repasse sem data',...Object.fromEntries(Object.entries(CLASSES).map(([k,v])=>[k,v[0]]))};
+const FILTROS = {tudo:'Todas as situações',aberto:'Total em aberto',falta:'Cliente pagou, falta receber',cliente:'Depende do cliente',vencida:'Vencidas do cliente',avencer:'A vencer em 30 dias',semdata:'Repasse sem data',sembaixa:'Recebidas sem data',...Object.fromEntries(Object.entries(CLASSES).map(([k,v])=>[k,v[0]]))};
 const DATAS = {ref:'Data da etapa',dc:'Parcela do cliente',cp:'Pagamento do cliente',pr:'Repasse previsto',pg:'Comissão recebida'};
+const EXPLICA = {
+  atraso:'O cliente pagou. <b>A data prevista já passou</b> e a Fortal ainda não registrou o repasse.',
+  espera:'O cliente pagou. O repasse está previsto <b>para hoje ou para uma data futura</b>. Se estiver <b>sem data</b>, confirme a previsão com a construtora.',
+  programado:'A data vem do <b>cronograma da construtora</b>. O pagamento da parcela do cliente ainda precisa de confirmação. Se a data já passou, confira o repasse com a construtora.',
+  falta:'O cliente pagou e a comissão segue em aberto. Este total reúne <b>Repasse em atraso</b> e <b>Aguardando repasse</b>, inclusive os casos sem data.',
+  sembaixa:'O Radar já registrou a comissão como recebida. Confira a data do crédito para incluí-la no mês correto.',
+  semdata:'O cliente pagou. <b>Confirme a data do repasse</b> com a construtora.'
+};
 const moeda = n=>Math.round((Number(n)||0)*100+1e-6)/100;
 const soma = xs=>moeda(S(xs,x=>x.com));
 const valida = s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')?s:'';
@@ -324,7 +348,8 @@ function deGrupo(cfg,s){
   const nome=window.RadarPlanilha?.grupo(cfg,s.construtora)||bonito(s.construtora)||'Sem construtora';
   return nz(nome)==='jra'?'JRA':nome;
 }
-const vinculaEntrada=p=>!p.saldoFluxo&&!p.boleto&&((!p.semEntrada&&p.idx===0)||p.programado||p.aDefinir);
+// A entrada cobre apenas o primeiro repasse de um cronograma com entrada.
+const vinculaEntrada=p=>!p.saldoFluxo&&!p.boleto&&!parcelaProgramada(p)&&((!p.semEntrada&&p.idx===0)||p.programado||p.aDefinir);
 function confirmacao(s,p){
   if(p.saldoFluxo||(s.semEntrada&&vinculaEntrada(p)))return false;
   if(vinculaEntrada(p))return s.entradaPaga===true||s.entradaPaga!==false&&nz(s.statusEntrada)==='pago';
@@ -336,14 +361,16 @@ const pagoCliente = x=>(x.sit==='atraso'||x.sit==='espera')&&x.confirmado;
 const emCliente = x=>['entrada','parcela','futuro'].includes(x.sit);
 const contas = xs=>pl(new Set(xs.map(x=>x.s.id)).size,'venda','vendas');
 const duracao = x=>x.dias>0?pl(x.dias,'dia','dias')+' atrás':x.dias===0?'Hoje':'Em '+pl(-x.dias,'dia','dias');
-const mesTxt = d=>d==='sem'?'Sem data':d?new Intl.DateTimeFormat('pt-BR',{month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(d+'-01T12:00:00Z')):'Todo o período';
+const formatoMes = new Intl.DateTimeFormat('pt-BR',{month:'short',year:'numeric',timeZone:'UTC'});
+const mesTxt = d=>d==='sem'?'Sem data':d?formatoMes.format(new Date(d+'-01T12:00:00Z')):'Todo o período';
 // Fonte única das etapas visuais, inclusive no cronograma e nas carteiras.
 function etapa(s,p,hoje){
   if(p.pago)return 'recebido';
   if(p.saldoFluxo)return 'revisar';
-  if(!(p.fluxo&&p.semEntrada)&&s.entradaPaga===false)return 'entrada';
+  if(!semEntrada(p)&&s.entradaPaga===false)return 'entrada';
   const dc=valida(p.dataCliente)||valida(p.dataContrato),pr=valida(p.dataRecebimento);
   if(confirmacao(s,p))return pr&&pr<hoje?'atraso':'espera';
+  if(parcelaProgramada(p))return 'programado';
   if(s.semEntrada&&p.programado&&!p.boleto)return 'revisar';
   if(vinculaEntrada(p)||!dc||p.status==='aguardando'||p.clientePagou)return 'revisar';
   return dc<hoje?'parcela':'futuro';
@@ -360,20 +387,21 @@ function registros(t){
     for(const p of ps){
       if(!(p.comissao>.005)||(sc.distrato&&!p.pago))continue;
       const saldo=!!p.saldoFluxo, porEntrada=vinculaEntrada(p);
-      const aguarda=!saldo&&!p.pago&&!(p.fluxo&&p.semEntrada)&&s.entradaPaga===false;
+      const aguarda=!saldo&&!p.pago&&!semEntrada(p)&&s.entradaPaga===false;
       const ent=aguarda&&p===primeiro, venc=aguarda?valida(vencEntrada(s,hoje,prazo)):'';
       const confirmado=confirmacao(s,p);
       const cp=confirmado?valida(porEntrada?s.dataEntrada:s.clientePagou?.[p.idx]?.data):'';
-      const dc=p.programado&&!p.boleto&&p.idx>0?'':valida(p.dataContrato)||(ent?venc:valida(p.dataCliente));
+      const dc=parcelaProgramada(p)?'':valida(p.dataContrato)||(ent?venc:valida(p.dataCliente));
       const pr=valida(p.dataRecebimento),pg=p.pago?valida(p.dataPago):'';
       const sit=etapa(s,p,hoje);
-      const ref=sit==='entrada'?venc:sit==='recebido'?pg:sit==='revisar'?'':confirmado?pr:valida(p.dataCliente)||dc;
-      const lista=sit==='atraso'||sit==='espera'?'falta':ref&&ref<hoje?'vencida':'avencer';
+      const ref=sit==='entrada'?venc:sit==='recebido'?pg:sit==='revisar'?'':confirmado||sit==='programado'?pr:valida(p.dataCliente)||dc;
+      const lista=sit==='programado'?'programado':sit==='atraso'||sit==='espera'?'falta':ref&&ref<hoje?'vencida':'avencer';
       const grupo=sit==='atraso'?'atrasou':sit==='espera'&&!pr?(p.tipo==='Financiamento'?'financ':'cronograma'):lista==='falta'?'prazo':lista==='vencida'?'recente':'semana';
-      const tipo=lista==='falta'?'pago':sit==='entrada'?'entrada':'parcela';
+      const tipo=lista==='programado'?'programado':lista==='falta'?'pago':sit==='entrada'?'entrada':'parcela';
       const nome=p.programado&&!p.boleto?'Repasse '+(p.idx+1):p.boleto?'Boleto '+(p.idx+1):p.tipo||'Parcela';
-      const valor=moeda(p.valorCliente);
+      const valor=parcelaProgramada(p)?0:moeda(p.valorCliente);
       const situacao=saldo?'Sem parcela vinculada':confirmado?(porEntrada?'Entrada paga':'Pagamento confirmado'):
+        sit==='programado'?'Parcela sem confirmação':
         sit==='entrada'&&ent?'Entrada a confirmar':p.pago?'Sem confirmação separada':
         sit==='parcela'||sit==='entrada'&&!porEntrada&&dc&&dc<hoje?'Vencida sem confirmação':
         sit==='futuro'||sit==='entrada'&&!porEntrada&&dc?'A vencer':sit==='entrada'?'Aguarda entrada':'A conferir';
@@ -390,6 +418,7 @@ function combina(x,sit,hoje){
     case 'falta':return pagoCliente(x);
     case 'cliente':return emCliente(x);
     case 'semdata':return pagoCliente(x)&&!x.pr;
+    case 'sembaixa':return x.sit==='recebido'&&!x.pg;
     case 'vencida':return emCliente(x)&&x.ref&&x.ref<hoje;
     case 'avencer':return emCliente(x)&&x.ref>=hoje&&x.ref<=addD(hoje,HORIZONTE);
     default:return x.sit===sit;
@@ -409,8 +438,12 @@ function ordenadas(xs){
 function modelo(t){
   const hoje=t.hoje(), tudo=registros(t), q=nz(E.q);
   const grupos=[...new Set(tudo.map(x=>x.dona))].sort((a,b)=>(b==='JRA')-(a==='JRA')||a.localeCompare(b,'pt-BR'));
-  const meses=[...new Set([hoje.slice(0,7),...tudo.map(x=>x[E.base].slice(0,7)).filter(Boolean)])].sort();
-  if(E.mes&&E.mes!=='sem'&&!meses.includes(E.mes))meses.push(E.mes);
+  const anos=new Set(C.anos(t,tudo));
+  for(const d of [E.mes,...tudo.map(x=>x[E.base])]){
+    const ano=Number(d?.slice(0,4));
+    if(ano>=1900&&ano<2200)anos.add(ano);
+  }
+  const meses=[...anos].sort((a,b)=>a-b).flatMap(ano=>Array.from({length:12},(_,i)=>ano+'-'+String(i+1).padStart(2,'0')));
   if(E.grupo&&!grupos.includes(E.grupo))grupos.push(E.grupo);
   const escopo=tudo.filter(x=>(!E.grupo||x.dona===E.grupo)&&(!E.mes||(x[E.base].slice(0,7)||'sem')===E.mes)&&
     (!q||nz([x.s.cliente,x.s.corretor,x.dona,x.s.construtora,x.s.unidade,x.s.empreendimento,x.nome].join(' ')).includes(q)));
@@ -437,14 +470,18 @@ function conciliacao(m){
   });
   const fim=linhas.length;
   const resumo=[[c(titulo,'titulo')],[c(filtro,'sub')],[],[c('Etapa','cab'),c('Lançamentos','cabD'),c('Comissão bruta','cabD')]];
-  for(const k of ['atraso','espera','entrada','parcela','futuro','revisar','recebido']){
+  const comPrograma=X.some(x=>x.sit==='programado');
+  const abertas=['atraso','espera','entrada','parcela','futuro','revisar'];
+  if(comPrograma)abertas.push('programado');
+  for(const k of [...abertas,'recebido']){
     const xs=X.filter(x=>x.sit===k),a='A'+(resumo.length+1),intervalo='Parcelas!$L$5:$L$'+fim;
     resumo.push([c(CLASSES[k][0]),c(xs.length,null,'COUNTIF('+intervalo+','+a+')'),c(soma(xs),'din','SUMIF('+intervalo+','+a+',Parcelas!$I$5:$I$'+fim+')')]);
   }
   const total=(rot,teste,ini,f)=>{const xs=X.filter(teste);return [c(rot,'tot'),c(xs.length,'tot','SUM(B'+ini+':B'+f+')'),c(soma(xs),'totD','SUM(C'+ini+':C'+f+')')];};
-  resumo.push([],total('Cliente pagou, falta receber',pagoCliente,5,6),
-    total('Depende do cliente',emCliente,7,9),total('Total em aberto',x=>x.sit!=='recebido',5,10),[],
-    [c('O total em aberto inclui valores que dependem do cliente e itens a revisar.','sub')],
+  if(!comPrograma)resumo.push([]);
+  resumo.push(total('Cliente pagou, falta receber',pagoCliente,5,6),
+    total('Depende do cliente',emCliente,7,9),total('Total em aberto',x=>x.sit!=='recebido',5,4+abertas.length),[],
+    [c('O total em aberto inclui repasses programados, valores que dependem do cliente e itens a revisar.','sub')],
     [c('A primeira linha de totais inclui repasses em atraso, no prazo e sem data.','sub')],
     [c('O valor do cliente é o da parcela cadastrada. Confirme o pagamento com a construtora.','sub')]);
   return {abas:[{nome:'Resumo',larg:[38,18,23],linhas:resumo},
@@ -468,16 +505,19 @@ function baixar(t){
 function cartao(m,k){
   const linhas=m.seleciona(k), [rot,tom]=CLASSES[k]||[FILTROS[k],'blue'];
   const texto=k==='entrada'?pl(new Set(linhas.filter(x=>x.dias>0).map(x=>x.s.id)).size,'vencida','vencidas'):
+    k==='programado'?linhas.filter(x=>x.dias>0).length+' a conferir':
     k==='espera'?linhas.filter(x=>!x.pr).length+' sem data':pl(linhas.length,'lançamento','lançamentos');
   return `<button type="button" data-sit="${k}" data-tom="${tom}" aria-pressed="${E.situacao===k}">
     <span>${rot}<i aria-hidden="true">›</i></span><strong>${R2(soma(linhas))}</strong><small>${contas(linhas)} · ${texto}</small></button>`;
 }
 function mais(x,t){
-  const proximo=x.sit==='revisar'?'Confira o contrato e o cronograma desta venda.':x.sit==='recebido'?
+  const programado=x.sit==='programado';
+  const proximo=programado?(x.dias>0?'A data prevista passou. Confira com a construtora se houve repasse.':'Confira o cronograma da construtora e a confirmação individual da parcela.'):
+    x.sit==='revisar'?'Confira o contrato e o cronograma desta venda.':x.sit==='recebido'?
     (x.sc.distrato?'Comissão recebida antes do distrato.':'Recebimento registrado no Radar.'):estado(x,t,R.hoje);
   const detalhe=(k,v)=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`;
-  const btn=`<div class="rb-bts"><button type="button" data-venda="${esc(x.s.id)}:${Math.max(x.p.idx,0)}">Abrir a venda</button></div>`;
-  const inativo=['recebido','revisar'].includes(x.sit);
+  const btn=`<div class="rb-bts"><button type="button" data-venda="${esc(x.s.id)}:${Math.max(x.p.idx,0)}">${programado?'Ver cronograma':'Abrir a venda'}</button></div>`;
+  const inativo=programado||['recebido','revisar'].includes(x.sit);
   return `<div class="rc-detalhe"><dl>
     ${detalhe('Corretor',x.s.corretor||'Não informado')}
     ${detalhe('Construtora',x.dona)}
@@ -490,28 +530,36 @@ function mais(x,t){
 function item(x,t){
   const {s,p}=x,[rot,tom,acao]=CLASSES[x.sit],on=E.aberto===x.k,consulta=x.sit==='entrada',valor=consulta?Number(s.entrada):x.valor;
   const data=x.ref?dmy(x.ref):'Sem data', obs=consulta?(x.dias>0?'Há '+pl(x.dias,'dia','dias'):duracao(x)):
+    x.sit==='programado'?(x.dias>0?'Data passada · conferir':x.pr?duracao(x):'Confirmar data'):
     x.sit==='atraso'||x.sit==='parcela'?pl(x.dias,'dia','dias')+' de atraso':
     x.sit==='recebido'?'Recebida':x.sit==='revisar'?p.saldoFluxo?'Saldo sem parcelas':'Conferir cadastro':
-    x.sit==='futuro'?duracao(x):x.ref?'Repasse '+duracao(x).toLowerCase():x.grupo==='financ'?'Financiamento':'Falta cronograma';
+    x.sit==='futuro'||x.ref?duracao(x):x.grupo==='financ'?'Financiamento':'Falta cronograma';
   const nome=consulta?'Entrada':x.sit==='revisar'&&p.saldoFluxo?'Saldo a definir':x.nome;
-  const info=consulta?'Sem confirmação':x.confirmado?x.situacao+(x.cp?' · '+dm(x.cp):''):x.situacao;
-  const quem=x.sit==='espera'||x.sit==='atraso'?quemPaga(t,s)||x.dona:curtoNome(s.corretor);
+  const info=consulta?'Sem confirmação':x.confirmado?x.situacao+(x.cp?' · '+dmy(x.cp):''):x.situacao;
+  const repasse=x.sit==='espera'||x.sit==='atraso'||x.sit==='programado';
+  const quem=repasse?quemPaga(t,s)||x.dona:curtoNome(s.corretor);
   const valorCom=consulta&&x.ps.length>1?pl(x.ps.length,'lançamento','lançamentos'):quem;
   const projeto=[obra(s),s.empreendimento&&nz(s.empreendimento)!==nz(s.construtora)?s.empreendimento:''].filter(Boolean).join(' · ');
   return `<li data-cli="${esc(x.k)}" data-tom="${tom}" data-com="${x.com.toFixed(2)}" data-etapa="${x.sit}">
     <button class="rc-row" type="button" data-abre="${esc(x.k)}" aria-expanded="${on}">
       <span class="rc-pessoa"><b>${esc(cliente(s))}</b><small>${esc(projeto)}</small></span>
       <span class="rc-etapa"><b>${rot}</b><small>${esc(info)}</small></span>
-      <span class="rc-cliente"><b>${esc(nome)}</b><small>${valor>0?R2(valor):'Valor a conferir'}</small></span>
-      <span class="rc-data"><b>${data}</b><small>${esc(obs)}</small></span>
+      <span class="rc-cliente"><b>${esc(nome)}</b><small>${x.sit==='programado'?'Cronograma da construtora':valor>0?R2(valor):'Valor a conferir'}</small></span>
+      <span class="rc-data">${repasse?'<small class="rc-previsto">Repasse previsto</small>':''}<b>${data}</b><small>${esc(obs)}</small></span>
       <span class="rc-valor"><b>${R2(x.com)}</b><small>${esc(valorCom)}</small></span>
       <span class="rc-acao">${on?'Fechar':acao} <i aria-hidden="true">${on?'−':'+'}</i></span>
     </button>${on?mais(x,t):''}</li>`;
 }
 const opcao=(v,n,a)=>`<option value="${esc(v)}"${a===v?' selected':''}>${esc(n)}</option>`;
 const selecao=(k,n,op,extra='')=>`<label>${n}<select data-selecao="${k}" ${extra}>${op.map(([v,l])=>opcao(v,l,E[k])).join('')}</select></label>`;
+const repassesDoMes=(mes,sit='falta')=>E.base==='pr'&&E.situacao===sit&&E.mes===mes;
 function painel(t){
   const m=R=modelo(t), total=m.linhas.length;
+  const mesAtual=m.hoje.slice(0,7), rotuloMes=C.fmt.MES3[Number(mesAtual.slice(5))-1].toLowerCase()+'/'+mesAtual.slice(2,4);
+  const periodo=E.mes?mesTxt(E.mes)+' · '+DATAS[E.base]:'Todos os meses';
+  const explica=E.situacao==='falta'&&E.base==='pr'&&E.mes&&E.mes!=='sem'
+    ?'O cliente pagou. A Fortal ainda não registrou o recebimento dos repasses previstos para <b>'+esc(mesTxt(E.mes))+'</b>.'
+    :EXPLICA[E.situacao];
   const pags=Math.max(1,Math.ceil(total/TAM));
   E.pagina=Math.max(0,Math.min(E.pagina,pags-1));
   const ini=E.pagina*TAM,visiveis=m.linhas.slice(ini,ini+TAM);
@@ -537,7 +585,7 @@ function painel(t){
       <label>Buscar<input type="search" data-busca value="${esc(E.q)}" placeholder="Cliente, unidade, projeto ou corretor" autocomplete="off"></label>
       <button type="button" class="rc-btn" data-limpar>Limpar</button>
     </div>
-    <div class="rc-strip" role="group" aria-label="Comissão bruta em aberto">${['falta','cliente','revisar','aberto'].map(k=>cartao(m,k)).join('')}</div>
+    <div class="rc-strip" role="group" aria-label="Comissão bruta em aberto">${['falta','programado','cliente','revisar','aberto'].map(k=>cartao(m,k)).join('')}</div>
     <div class="rc-cards" role="group" aria-label="Comissão bruta por situação">${['atraso','entrada','parcela','espera','futuro','recebido'].map(k=>cartao(m,k)).join('')}</div>
     <div class="rc-legenda">Comissões brutas · Clique em um indicador para filtrar. A data da etapa indica o prazo do cliente, a previsão de repasse ou o recebimento.</div>
     <section class="rc-box">
@@ -546,7 +594,15 @@ function painel(t){
         ${E.situacao!=='tudo'?'<button type="button" data-sit="tudo">Ver todas</button>':''}</div>
         ${exportar}
       </div>
-      <div class="rc-tot"><div aria-live="polite"><b>${contas(m.selecionadas)} · ${R2(soma(m.selecionadas))}</b> <span>Comissão bruta na seleção</span></div>${paginacao}</div>
+      ${explica?`<div class="rc-explica" role="status" data-tom="${CLASSES[E.situacao]?.[1]||'blue'}">${explica}</div>`:''}
+      <div class="rc-tot">
+        <div aria-live="polite"><b>${contas(m.selecionadas)} · ${R2(soma(m.selecionadas))}</b> <span>Comissão bruta na seleção</span><span class="rc-periodo">${esc(periodo)}</span></div>
+        <div class="rc-atalhos" role="group" aria-label="Repasses do mês">
+          <button type="button" class="rc-btn" data-repasses>${repassesDoMes(mesAtual)?'Todos os meses':'Cliente pagou · '+rotuloMes}</button>
+          <button type="button" class="rc-btn" data-previstos>${repassesDoMes(mesAtual,'programado')?'Todos os meses':'Programados · '+rotuloMes}</button>
+        </div>
+        ${paginacao}
+      </div>
       <div class="rc-row rc-head"><span>Cliente e unidade</span><span>Situação</span><span>Parcela do cliente</span><span>Data da etapa</span><span>Comissão</span><span>Ação</span></div>
       ${total?`<ul>${visiveis.map(x=>item(x,t)).join('')}</ul>`:'<div class="rc-zero"><b>Nenhum lançamento nesta seleção.</b><button type="button" class="rc-btn" data-limpar>Ver todos os lançamentos</button></div>'}
       ${pags>1?`<div class="rc-foot">${paginacao}</div>`:''}
@@ -583,6 +639,18 @@ function ligar(el){
     if(q('[data-queue]')){ E.filtro=null; E.aberto=''; E.q=''; t.ir('overview'); return; }
 
     if(q('[data-limpar]')){ Object.assign(E,INICIO);pintar();return; }
+    if(q('[data-previstos]')){
+      const mes=t.hoje().slice(0,7), todos=repassesDoMes(mes,'programado');
+      E.base='pr';E.situacao='programado';ajustar('mes',todos?'':mes);
+      el.querySelector('[data-previstos]')?.focus({preventScroll:true});return;
+    }
+    if(q('[data-repasses]')){
+      const mes=t.hoje().slice(0,7), todos=repassesDoMes(mes);
+      E.base='pr';E.situacao='falta';
+      ajustar('mes',todos?'':mes);
+      el.querySelector('[data-repasses]')?.focus({preventScroll:true});
+      return;
+    }
     if((b=q('[data-sit]'))){
       ajustar('situacao',E.situacao===b.dataset.sit?'tudo':b.dataset.sit);
       if(CEL.matches)el.querySelector('.rc-box')?.scrollIntoView({block:'start'});

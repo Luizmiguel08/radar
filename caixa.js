@@ -682,8 +682,13 @@ function resultadoHtml(R){
   </div>`;
 }
 
+function prefixoPeriodo(){
+  const mes = Number(E.ctx.mes);
+  return String(E.ctx.ano) + '-' + (mes ? pad2(mes) : '');
+}
 function filtrosHtml(){
-  const semCat = E.tela.lancs.filter(x => x.categoria === 'A classificar' && x.data.startsWith(String(E.ctx.ano))).length;
+  const pre = prefixoPeriodo();
+  const semCat = E.tela.lancs.filter(x => x.categoria === 'A classificar' && x.data.startsWith(pre)).length;
   return `<select data-cx="mov-filtro" aria-label="Tipo de movimentação">${[['','Todos os movimentos'],['entrada','Entradas'],['saida','Saídas'],['fixos','Custos fixos']].map(([v,rot])=>`<option value="${v}"${E.f.movimento===v?' selected':''}>${rot}</option>`).join('')}</select>
     <select data-cx="cat" aria-label="Categoria"><option value="">Todas as categorias</option>${CATEGORIAS.map(c => `<option value="${h(c[0])}" ${E.f.cat === c[0] ? 'selected' : ''}>${h(c[0])}</option>`).join('')}</select>
     <input type="search" data-cx="q" placeholder="Buscar nome ou valor" aria-label="Buscar" value="${h(E.f.q)}" style="min-width:180px;flex:1;max-width:320px">
@@ -699,8 +704,7 @@ function lancHtml(ano, p){
   </div>`;
 }
 function listaFiltrada(){
-  const ano = E.ctx.ano, mes = Number(E.ctx.mes);
-  const pre = mes ? `${ano}-${pad2(mes)}` : `${ano}-`;
+  const pre = prefixoPeriodo();
   const q = norm(E.f.q), qd = E.f.q.replace(/\D/g, '');
   const fixas = new Set((E.tela.cfg.fixos||[]).filter(f=>!f.fim).map(f=>f.n));
   const movimento = x => E.f.movimento==='fixos' ? x.direcao==='saida' && fixas.has(x.contraparte) : !E.f.movimento || x.direcao===E.f.movimento;

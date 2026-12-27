@@ -24,14 +24,17 @@ function resumo(rows,un,vgv,com,di,extra){
     ${card('VGV',moeda(vgv),'Valor dos imóveis','ouro')}${card('Comissão bruta',moeda(com),moeda(total)+' recebidos','verde')}
     ${card('A receber',moeda(pendente),atraso?atraso+(atraso===1?' venda com atraso':' vendas com atraso'):'Sem repasse atrasado',atraso?'vermelho':'azul')}</div>${extra||''}`;
 }
+const conferirRepasse=p=>p.etapa==='programado'&&(!p.dataRecebimento||p.dataRecebimento<window.RadarTelas?.hoje?.());
 function situacao(s,sc){
   if(sc.distrato)return ['crit','Distrato'];
   if(sc.quitada)return ['ok','Quitada'];
-  if(!s.semEntrada&&s.entradaPaga===false)return ['warn','Confirmar entrada'];
+  if(sc.list.some(p=>p.etapa==='entrada')||(!sc.list.length&&!s.semEntrada&&s.entradaPaga===false))return ['warn','Confirmar entrada'];
   if(sc.list.some(p=>p.etapa==='atraso'))return ['crit','Repasse em atraso'];
   if(sc.list.some(p=>p.etapa==='parcela'))return ['warn','Conferir parcela'];
+  if(sc.list.some(conferirRepasse))return ['warn','Conferir repasse'];
   if(sc.semParcela||sc.list.some(p=>p.etapa==='revisar'))return ['warn','Revisar fluxo'];
   if(sc.list.some(p=>p.etapa==='espera'))return ['info','Aguardando repasse'];
+  if(sc.list.some(p=>p.etapa==='programado'))return ['info','Repasse programado'];
   return ['info','Em andamento'];
 }
 const campo=(rot,valor)=>`<div><small>${h(rot)}</small><b>${h(valor)}</b></div>`;
@@ -41,7 +44,8 @@ function vendas(rows,filtro,render){
   const abertas=new Set([...t.querySelectorAll('details[data-venda-fg][open]')].map(d=>d.dataset.vendaFg));
   const fluxos=new Set([...t.querySelectorAll('.fg-fluxo[open]')].map(d=>d.closest('[data-venda-fg]').dataset.vendaFg));
   t.innerHTML=lista.length?`<tbody>${lista.map(({s,sc},i)=>{
-    const [cor,sit]=situacao(s,sc),idx=['atraso','entrada','parcela','revisar','espera','futuro'].map(k=>sc.list.find(p=>p.etapa===k)).find(Boolean)?.idx??0,prog=sc.total>0?Math.min(100,Math.max(0,100*sc.recebido/sc.total)):0;
+    const [cor,sit]=situacao(s,sc),idx=['entrada','atraso','parcela','conferir','revisar','espera','programado','futuro'].map(k=>sc.list.find(p=>k==='conferir'?conferirRepasse(p):p.etapa===k)).find(Boolean)?.idx??0,prog=sc.total>0?Math.min(100,Math.max(0,100*sc.recebido/sc.total)):0;
+    const programados=sc.list.filter(p=>p.etapa==='programado');
     const nome=[s.empreendimento,s.construtora].filter((v,j,a)=>v&&a.indexOf(v)===j).join(' · ');
     return `<tr><td><details class="fg-row" data-venda-fg="${h(s.id)}" ${abertas.has(String(s.id))?"open":""}><summary>
       <div class="fg-id"><b>${h(s.cliente||'Sem nome')}</b><small>${h([s.unidade?'Un. '+s.unidade:'',nome].filter(Boolean).join(' · '))}</small></div>
@@ -52,6 +56,7 @@ function vendas(rows,filtro,render){
     </summary>
     <div class="fg-more">${campo('Data da venda',dia(s.dataVenda))}${campo('Entrada',s.semEntrada?'Sem entrada':s.entrada?moeda(s.entrada):s.entradaObs||'A conferir')}${campo(s.semEntrada?'Fluxo':s.entradaPaga===true?'Entrada confirmada':'Data da entrada',s.semEntrada?'Sem entrada':dia(s.dataEntrada))}
     ${campo('Comissão bruta',moeda(sc.total)+' · '+Number(s.pct||0).toLocaleString('pt-BR',{maximumFractionDigits:4})+'%')}${campo('Parte da Fortal',moeda(soma(sc.list,p=>p.empresa)))}${campo('Repasses recebidos',sc.list.filter(p=>p.pago).length+' de '+sc.list.length)}
+    ${programados.length?campo('Repasses programados',programados.length+' sem confirmação do cliente'):''}
     ${s.obs?`<p>${h(s.obs)}</p>`:''}
     ${s.fluxoCliente?.length?`<details class="fg-fluxo" ${fluxos.has(String(s.id))?"open":""}><summary>Fluxo do cliente · ${s.fluxoCliente.length} ${s.fluxoCliente.length===1?'pagamento':'pagamentos'}${s.jeito==='cliente'?' · abatimento de '+Number(s.pctAbatimento||50)+'%':' · repasses em separado'}</summary>${s.fluxoCliente.map(x=>`<div>${h(dia(x.data))} · ${h(({unica:'Única',intermediaria:'Intermediária'})[x.tipo]||x.tipo)} <b>${moeda(x.valor)}</b></div>`).join('')}</details>`:''}
     <div class="fg-buttons"><button type="button" class="btn sm primary" data-fg-crono="${i}" data-idx="${idx}">Ver cronograma</button><button type="button" class="btn sm" data-edit="${h(s.id)}">Editar</button><button type="button" class="btn sm" data-del="${h(s.id)}">Excluir</button></div>
