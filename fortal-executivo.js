@@ -69,7 +69,7 @@ function model(data,filters={}){
     const rows=[group(brokers,s.corretor),group(builders,s.construtora)];
     const inc=(field,v=1)=>rows.forEach(g=>g[field]+=v);
     const sold=iso(s.dataVenda)||iso(s.dataEntrada);
-    const paidEntry=active&&activeEntry(s)&&inMonth(s.dataEntrada,period,today);
+    const paidEntry=active&&!s.semEntrada&&activeEntry(s)&&inMonth(s.dataEntrada,period,today);
     const row={s,sc,emp:total(pending,p=>p.empresa),com:total(pending,p=>p.comissao),ps:pending,idx:pending[0]?.idx??sc.list[0]?.idx??0};
     if(active&&inMonth(sold,period,today)){
       lists.vendas.push({...row,kind:'vendas',ref:sold,value:num(s.valorImovel)});inc('vgv',num(s.valorImovel));inc('sales');
@@ -90,7 +90,7 @@ function model(data,filters={}){
       if(sc.restante>.005)lists.residual.push({...row,kind:'residual',ref:'',value:num(sc.restante)});
     }
     for(const p of sc.list){
-      const x={s,p,idx:p.idx,emp:num(p.empresa),com:num(p.comissao),sure:s.entradaPaga!==false&&!!p.clientePagou,ref:iso(p.dataRecebimento)};
+      const x={s,p,idx:p.idx,emp:num(p.empresa),com:num(p.comissao),sure:s.entradaPaga!==false&&(window.RadarReceber?.confirmacao?.(s,p)??!!p.clientePagou),ref:iso(p.dataRecebimento)};
       if(p.pago){
         if(inMonth(p.dataPago,period,today)){lists.recebido.push({...x,kind:'recebido',ref:iso(p.dataPago)});inc('paid',x.emp);}
         if(!p.repassado&&num(p.corretor)>.005){

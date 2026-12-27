@@ -207,7 +207,7 @@ const NOVA = '__nova', NOVO = '__novo';
 function abrir(item){
   const t = telas(); if(!t || !A || !t.salvarVenda) return false;
   const C = conferir(item);
-  Object.assign(S, {item, C, v: C.venda, pagou: '', jeitoMao: false, pctMao: false, gravar: false, colar: '', prog: [], vezes: '', vezesDe: '', erro: '', campo: '', mesma: false, novo: false, detalhe: C.itens.some(i => i.id === 'cliente' && i.estado !== 'ok'), gravando: false});
+  Object.assign(S, {contrato:null, antes:null, item, C, v: C.venda, pagou: '', jeitoMao: false, pctMao: false, gravar: false, colar: '', prog: [], vezes: '', vezesDe: '', erro: '', campo: '', mesma: false, novo: false, detalhe: C.itens.some(i => i.id === 'cliente' && i.estado !== 'ok'), gravando: false});
   S.parecida = A.parecida ? A.parecida(item) : null;
   if(!$('lcFolha')){
     const f = document.createElement('div'); f.className = 'ra-fundo'; f.id = 'lcFundo'; f.style.zIndex = '75';
@@ -217,9 +217,9 @@ function abrir(item){
   pintar(); const h = $('lcTit'); if(h) h.focus({preventScroll: true});
   return true;
 }
-function fechar(){ const f = $('lcFundo'); if(f) f.remove(); document.removeEventListener('keydown', tecla, true); const id = S.item && S.item.crmId; S.item = null; const b = id && document.querySelector(`#raCrmFundo .ra-cv[data-crm="${CSS_esc(id)}"] [data-acao="lancar"]`); if(b) b.focus(); }
+function fechar(){ const f = $('lcFundo'); if(f) f.remove(); document.removeEventListener('keydown', tecla, true); const id = S.item && S.item.crmId; S.item = null; S.antes=null; S.contrato=null; const b = id && document.querySelector(`#raCrmFundo .ra-cv[data-crm="${CSS_esc(id)}"] [data-acao="lancar"]`); if(b) b.focus(); }
 const CSS_esc = s => String(s).replace(/["\\]/g, '\\$&');
-function tecla(e){ if(e.key === 'Escape' && $('lcFolha') && !$('lcFichaFundo')){ e.preventDefault(); e.stopPropagation(); fechar(); } }
+function tecla(e){ if($('fcDialog'))return; if(e.key === 'Escape' && $('lcFolha') && !$('lcFichaFundo')){ e.preventDefault(); e.stopPropagation(); fechar(); } }
 const F = () => RG.ficha(telas().config(), S.v.construtora);
 // a construtora, o valor ou a entrada mudou: o que não foi escolhido à mão volta a seguir a ficha
 function recalcular(){
@@ -232,10 +232,24 @@ function recalcular(){
 function rascunho(){
   const v = Object.assign({}, S.v), f = F();
   v.pct = num(v.pct); v.valorImovel = num(v.valorImovel); v.entrada = num(v.entrada);
-  v.entradaPaga = S.pagou === 'sim'; v.statusEntrada = S.pagou === 'sim' ? 'Pago' : 'Em aberto'; v.integral = v.jeito === 'vista'; v.formaPagamento = v.jeito === 'cronograma' && f.boleto ? 'Pagadoria' : 'Pix';
+  v.entradaPaga = !!v.semEntrada || S.pagou === 'sim'; v.statusEntrada = v.semEntrada ? 'Sem entrada' : S.pagou === 'sim' ? 'Pago' : 'Em aberto'; v.integral = v.jeito === 'vista'; v.formaPagamento = v.jeito === 'cronograma' && f.boleto ? 'Pagadoria' : 'Pix';
   if(v.jeito !== 'cliente'){ v.parcela = 0; v.dataPrimeiraParcela = ''; } else v.parcela = num(v.parcela);
   if(v.jeito === 'cronograma' && S.prog.length) v.programado = S.prog.map(x => ({data: x.data, valor: x.valor})); else delete v.programado;
   return v;
+}
+function resumoFluxo(v){
+  const n=(v.fluxoCliente||[]).length;
+  return [rs(v.comissaoManual)+' de comissão bruta',n?pl(n,'parcela do cliente','parcelas do cliente'):'',v.jeito==='cliente'?'Abatimento de '+pct(v.pctAbatimento)+'%':S.prog.length?pl(S.prog.length,'repasse','repasses'):'Repasses sem data'].filter(Boolean).join(' · ');
+}
+function contrato(){
+  const item=S.item;
+  window.FortalContrato.abrir(rascunho(),telas().motor,S.contrato,(v,estado)=>{
+    if(!S.item||item!==S.item)return;
+    if(!S.antes)S.antes={v:S.v,prog:S.prog,pagou:S.pagou,pctMao:S.pctMao,jeitoMao:S.jeitoMao,gravar:S.gravar};
+    Object.assign(S,{v,contrato:estado,pagou:'',prog:v.programado||[],pctMao:true,jeitoMao:true,gravar:false,erro:'',campo:''});
+    pintarE('','[data-contrato]');
+    $('lcFolha').querySelector('.lc-corpo').scrollTop=0;
+  });
 }
 const opcao = (v, r, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(r)}</option>`;
 function pintar(){
@@ -249,18 +263,26 @@ function pintar(){
   el.dataset.crm = S.item.crmId;
   el.innerHTML = `<header class="lc-cab"><div class="lc-fila"><span>${n > 1 ? `Faltam ${n} para lançar` : 'É a última da fila'}</span>${n > 1 ? '<button type="button" data-pular>Pular esta</button>' : ''}</div><button class="ra-x" type="button" data-fechar aria-label="Fechar">×</button><h2 id="lcTit" tabindex="-1">${esc(v.cliente || 'Cliente sem nome')}</h2><p class="sub">${esc(bonito(proj) || 'Projeto não informado')}${v.unidade ? ` un. ${esc(v.unidade.replace(/\s*·\s*/g, ' '))}` : ''}, ${rs(v.valorImovel)}, venda de ${dia(v.dataVenda)}</p></header>`
     + `<div class="lc-corpo">${C.cancelada ? '<p class="lc-alerta">Esta venda está cancelada no CRM. Confira com o corretor antes de lançar.</p>' : ''}${S.parecida ? `<p class="lc-alerta">Parece já estar no Radar: <b>${esc(primeiro(S.parecida.cliente))}</b>, ${esc(bonito(S.parecida.construtora))}${S.parecida.unidade ? ` un. ${esc(S.parecida.unidade)}` : ''}. Se for a mesma, feche e toque em "Já está no Radar".</p>` : ''}`
+    + `<section class="lc-doc"><div><b>${S.contrato?'Contrato revisado':'Fluxo do contrato'}</b><p>${S.contrato?resumoFluxo(v):'Leia as parcelas do cliente e os repasses da Fortal.'}</p></div><div><button type="button" class="lc-bt" data-contrato>${S.contrato?'Revisar fluxo':'Ler contrato'}</button>${S.contrato?'<button type="button" class="lc-liga" data-limpar-fluxo>Desfazer</button>':''}</div></section>`
     + `<section class="lc-sec"><h3>Obra e corretor</h3>${I.projeto.estado === 'ver' ? `<p class="por">No CRM veio "${esc(proj)}", que já virou ${I.projeto.opcoes.map(o => `${esc(bonito(o.nome))} (${o.n})`).join(', ')}.</p>` : ''}<div class="lc-par"><label class="lc-c">Construtora<select id="lc_cons"${S.campo === 'lc_cons' ? ' class="ruim"' : ''}>${nova && nz(v.construtora) !== nz(proj) || !nova && !I.projeto.valor ? opcao('', 'Escolha', !v.construtora) : ''}${proj && !nomes.some(x => nz(x) === nz(proj)) ? opcao(NOVA, `Nova: ${proj}`, nova && nz(v.construtora) === nz(proj)) : ''}${usadas.length > 1 ? `<optgroup label="Já usadas neste projeto">${usadas.map(x => opcao(x, x, x === v.construtora)).join('')}</optgroup><optgroup label="Todas">` : ''}${nomes.filter(x => usadas.length < 2 || !usadas.includes(x)).map(x => opcao(x, x, x === v.construtora)).join('')}${usadas.length > 1 ? '</optgroup>' : ''}</select></label>`
     + `<label class="lc-c">Corretor<select id="lc_cor"${S.campo === 'lc_cor' ? ' class="ruim"' : ''}>${v.corretor && !S.novo ? '' : opcao('', 'Escolha o corretor', !v.corretor)}${nCor && !cor.some(x => nz(x) === nz(nCor)) ? opcao(NOVO, `Cadastrar ${nCor}`, S.novo) : ''}${cor.map(x => opcao(x, x, !S.novo && x === v.corretor)).join('')}</select></label></div>`
     + `<details data-detalhe${S.detalhe ? ' open' : ''}><summary>${rs(v.valorImovel)}, un. ${esc(v.unidade || '?')}, venda de ${dia(v.dataVenda)}<b>Acertar</b></summary><div class="lc-par">${c('lc_valor', 'Valor do imóvel (R$)', `inputmode="decimal" value="${campoNum(v.valorImovel)}"`)}${c('lc_data', 'Data da venda', `type="date" value="${esc(v.dataVenda)}"`)}${c('lc_uni', 'Unidade', `value="${esc(v.unidade)}"`)}${c('lc_cli', 'Cliente', `value="${esc(v.cliente)}"`)}</div></details>`
     + (I.cliente.estado !== 'ok' ? `<p class="por" style="margin:0 0 6px">${esc(I.cliente.nota)}.</p>` : '') + (anot ? `<details><summary>O que veio anotado do CRM<b>Ler</b></summary><p class="lc-anot">${esc(anot)}</p></details>` : '') + '</section>'
     + `<section class="lc-sec"><h3>Comissão</h3><div class="lc-pct">${c('lc_pct', '% da construtora', `inputmode="decimal" value="${campoNum(v.pct)}" placeholder="0"`)}<div class="tot" data-tot></div></div>${sug != null ? `<div class="lc-dica">As últimas vendas da ${esc(bonito(f.nome))} saíram com ${pct(sug)}%, que aqui dão ${rs(cad(v, sug))}.<button type="button" class="lc-liga" data-pct-usar="${sug}">Usar ${pct(sug)}%</button></div>` : ''}<label class="lc-ck" data-gravar hidden><input type="checkbox" id="lc_gravar"${S.gravar ? ' checked' : ''}><span></span></label></section>`
-    + `<section class="lc-sec"><h3>Como a comissão chega</h3>${motivo ? `<p class="por">${esc(motivo)}</p>` : ''}<div class="lc-ops" role="radiogroup" aria-label="Como a comissão chega">${Object.keys(EXPLICA).map(k => `<label class="lc-op"><input type="radio" name="lcJeito" value="${k}"${v.jeito === k ? ' checked' : ''}><i aria-hidden="true"></i><b>${CURTO[k]}${k === 'cronograma' && f.quem ? `, pela ${esc(f.quem)}` : ''}</b><small>${EXPLICA[k]}</small></label>`).join('')}</div>`
+    + (S.contrato?'':`<section class="lc-sec"><h3>Como a comissão chega</h3>${motivo ? `<p class="por">${esc(motivo)}</p>` : ''}<div class="lc-ops" role="radiogroup" aria-label="Como a comissão chega">${Object.keys(EXPLICA).map(k => `<label class="lc-op"><input type="radio" name="lcJeito" value="${k}"${v.jeito === k ? ' checked' : ''}><i aria-hidden="true"></i><b>${CURTO[k]}${k === 'cronograma' && f.quem ? `, pela ${esc(f.quem)}` : ''}</b><small>${EXPLICA[k]}</small></label>`).join('')}</div>`
     + (v.jeito === 'cliente' ? `<div class="lc-dentro"><div class="lc-par">${c('lc_parc', 'Parcela do cliente (R$)', `inputmode="decimal" value="${campoNum(v.parcela || '')}" placeholder="0"`)}${c('lc_parc1', '1ª parcela', `type="date" value="${esc(v.dataPrimeiraParcela)}"`)}</div></div>` : '')
     + (v.jeito === 'cronograma' ? `<div class="lc-dentro"><label class="lc-c">Já tem o cronograma? Cole o texto do portal ou do contrato<textarea id="lc_colar" rows="3" placeholder="25/01/2027  4.155,60" spellcheck="false">${esc(S.colar)}</textarea></label><div class="lc-vezes"><span>Ou em</span><input id="lc_vezes" inputmode="numeric" value="${esc(S.vezes)}" placeholder="4" aria-label="Quantos pagamentos iguais"><span>iguais, a partir de</span><input id="lc_vezesDe" type="date" value="${esc(S.vezesDe)}" aria-label="Data do primeiro"><button type="button" class="lc-bt" data-dividir>Montar</button></div></div>` : '')
-    + `<button type="button" class="lc-liga" data-ficha>${nova ? '' : `Mudar a ficha da ${esc(bonito(f.nome))}`}</button></section>`
-    + `<section class="lc-sec"><h3>O cliente já pagou a entrada?</h3><div class="lc-ops dois" role="radiogroup" aria-label="O cliente já pagou a entrada?">${[['sim', 'Já pagou'], ['nao', 'Ainda não']].map(([k, r]) => `<label class="lc-op"><input type="radio" name="lcPagou" value="${k}"${S.pagou === k ? ' checked' : ''}><i aria-hidden="true"></i><b>${r}</b></label>`).join('')}</div>${S.pagou ? `<div class="lc-dentro"><div class="lc-par">${c('lc_ent', 'Entrada (R$)', `inputmode="decimal" value="${campoNum(v.entrada)}" placeholder="0"`)}${c('lc_entData', S.pagou === 'sim' ? 'Pagou em' : 'Vence em', `type="date" value="${esc(v.dataEntrada)}"${S.pagou === 'sim' ? ` max="${t.hoje()}"` : ''}`)}</div></div>` : `<p class="por" style="margin:10px 0 0">No CRM, ${v.entrada ? rs(v.entrada) : 'sem valor'}${v.dataEntrada ? ` com data de ${dia(v.dataEntrada)}` : ' e sem data'}.${I.entrada.nota ? ' ' + esc(I.entrada.nota) + '.' : ''}</p>`}</section>`
+    + `<button type="button" class="lc-liga" data-ficha>${nova ? '' : `Mudar a ficha da ${esc(bonito(f.nome))}`}</button></section>`)
+    + (v.semEntrada?'<section class="lc-sec">Venda sem entrada</section>':`<section class="lc-sec"><h3>O cliente já pagou a entrada?</h3><div class="lc-ops dois" role="radiogroup" aria-label="O cliente já pagou a entrada?">${[['sim', 'Já pagou'], ['nao', 'Ainda não']].map(([k, r]) => `<label class="lc-op"><input type="radio" name="lcPagou" value="${k}"${S.pagou === k ? ' checked' : ''}><i aria-hidden="true"></i><b>${r}</b></label>`).join('')}</div>${S.pagou ? `<div class="lc-dentro"><div class="lc-par">${c('lc_ent', 'Entrada (R$)', `inputmode="decimal" value="${campoNum(v.entrada)}" placeholder="0"`)}${c('lc_entData', S.pagou === 'sim' ? 'Pagou em' : 'Vence em', `type="date" value="${esc(v.dataEntrada)}"${S.pagou === 'sim' ? ` max="${t.hoje()}"` : ''}`)}</div></div>` : `<p class="por" style="margin:10px 0 0">${S.contrato?"Na revisão":"No CRM"}, ${v.entrada ? rs(v.entrada) : 'sem valor'}${v.dataEntrada ? ` com data de ${dia(v.dataEntrada)}` : ' e sem data'}.${!S.contrato && I.entrada.nota ? ' ' + esc(I.entrada.nota) + '.' : ''}</p>`}</section>`)
     + '<section class="lc-sec"><h3>Como fica no Radar</h3><div class="lc-previa" data-previa></div></section></div>'
     + `<footer class="lc-pe"><p class="lc-erro" role="alert">${esc(S.erro)}</p><button type="button" class="lc-bt cheia" data-lancar${S.gravando ? ' disabled' : ''}>${S.gravando ? 'Lançando…' : 'Lançar no Radar'}</button><button type="button" class="lc-bt" data-cheio>Formulário</button></footer>`;
+  if(S.contrato){
+    for(const id of ['lc_cons','lc_valor','lc_cli','lc_uni','lc_pct'])if($(id))$(id).disabled=true;
+    const entrada=S.v.fluxoCliente?.find(x=>x.tipo==='entrada');
+    if(entrada&&$('lc_ent')){$('lc_ent').readOnly=true;$('lc_entData').readOnly=S.pagou!=='sim';}
+    for(const x of el.querySelectorAll('[data-cheio],.lc-dica'))x.remove();
+    $('lc_pct').value=String(v.pct).replace('.',',');
+  }
   if(topo) el.querySelector('.lc-corpo').scrollTop = topo;
   contas();
 }
@@ -268,7 +290,7 @@ function pintar(){
 function contas(){
   const el = $('lcFolha'), t = telas(); if(!el) return; const v = rascunho(), f = F(), tot = cad(v);
   el.querySelector('[data-tot]').innerHTML = tot > 0 ? `${rs(tot)}<small>de ${rs(v.valorImovel)}</small>` : '<small>Diga o % da construtora</small>';
-  const ck = el.querySelector('[data-gravar]'), muda = f.existe && num(v.pct) > 0 && f.pct !== num(v.pct); ck.hidden = !muda; if(muda) ck.querySelector('span').textContent = `Gravar ${pct(v.pct)}% na ficha da ${bonito(f.nome)}, para as próximas`;
+  const ck = el.querySelector('[data-gravar]'), muda = !S.contrato && f.existe && num(v.pct) > 0 && f.pct !== num(v.pct); ck.hidden = !muda; if(muda) ck.querySelector('span').textContent = `Gravar ${pct(v.pct)}% na ficha da ${bonito(f.nome)}, para as próximas`;
   const bf = el.querySelector('[data-ficha]'); if(bf) bf.hidden = !f.existe;
   const P = el.querySelector('[data-previa]'); if(!v.jeito || !(tot > 0)){ P.innerHTML = '<p>Falta o % e como a comissão chega.</p>'; return; }
   const sc = t.motor.schedule(v), L = sc.list, emp = L.reduce((a, p) => a + p.empresa, 0), quem = S.novo ? S.C.itens[1].veio : v.corretor;
@@ -277,11 +299,12 @@ function contas(){
   let corpo = '';
   if(L[0] && L[0].aDefinir) corpo = `<p>${v.jeito === 'financiamento' ? 'Fica em aberto, sem data, até sair o financiamento.' : 'Fica em aberto, sem data, até você pôr o cronograma.'}</p>`;
   else {
-    const nome = p => v.programado ? `Pagamento ${p.idx + 1}` : p.idx === 0 && !p.semEntrada ? (v.jeito === 'vista' ? 'De uma vez' : 'Entrada') : p.tipo, q = L.length > 5 ? 4 : L.length;
-    corpo = `${v.programado ? `<p>${pl(L.length, 'pagamento', 'pagamentos')} no cronograma, ${rs(L.reduce((a, p) => a + p.comissao, 0))}.</p>` : ''}<ul>${L.slice(0, q).map(p => `<li><span>${nome(p)}${p.dataRecebimento ? `, ${v.programado ? 'em' : 'até'} ${dia(p.dataRecebimento)}` : ''}</span><b>${rs(p.comissao)}</b></li>`).join('')}${L.length > q ? `<li><span>e mais ${L.length - q}, até ${dia(L[L.length - 1].dataRecebimento)}</span><b>${rs(L.slice(q).reduce((a, p) => a + p.comissao, 0))}</b></li>` : ''}</ul>`;
+    const nome = p => p.fluxo ? esc(p.tipo) : v.programado ? `Pagamento ${p.idx + 1}` : p.idx === 0 && !p.semEntrada ? (v.jeito === 'vista' ? 'De uma vez' : 'Entrada') : p.tipo, q = L.length > 5 ? 4 : L.length;
+    corpo = `${v.programado ? `<p>${pl(L.length, 'pagamento', 'pagamentos')} no cronograma, ${rs(L.reduce((a, p) => a + p.comissao, 0))}.</p>` : ''}<ul>${L.slice(0, q).map(p => `<li><span>${nome(p)}${p.dataRecebimento ? `, ${v.programado ? 'em' : 'até'} ${dia(p.dataRecebimento)}` : ''}</span><b>${rs(p.comissao)}</b></li>`).join('')}${L.length > q ? `<li><span>e mais ${L.length - q}, ${L[L.length-1].dataRecebimento?"até "+dia(L[L.length-1].dataRecebimento):"com saldo sem data"}</span><b>${rs(L.slice(q).reduce((a, p) => a + p.comissao, 0))}</b></li>` : ''}</ul>`;
     if(sc.semParcela) corpo += `<p class="al">Faltam ${rs(sc.restante)}: diga a parcela do cliente ou escolha outro jeito de receber.</p>`;
     else if(v.programado && Math.abs(L.reduce((a, p) => a + p.comissao, 0) - sc.total) > 0.05) corpo += `<p class="al">O cronograma soma ${rs(L.reduce((a, p) => a + p.comissao, 0))} e a comissão é ${rs(sc.total)}. Confira o %.</p>`;
   }
+  if(sc.saldoFluxo>0)corpo+=`<p class="al">Saldo sem cobertura de ${rs(sc.saldoFluxo)}. Confirme o restante com a construtora.</p>`;
   P.innerHTML = cab + espera + corpo;
 }
 function mudou(e){
@@ -291,7 +314,7 @@ function mudou(e){
   if(id === 'lc_cor'){ S.novo = x.value === NOVO; v.corretor = S.novo ? S.C.itens[1].veio : x.value; return contas(); }
   if(id === 'lc_gravar'){ S.gravar = x.checked; return; }
   if(x.name === 'lcJeito'){ v.jeito = x.value; S.jeitoMao = true; if(x.value === 'cronograma' && !S.vezesDe && v.dataEntrada) S.vezesDe = RG.maisMeses(v.dataEntrada, 1); return pintarE('', `[name=lcJeito][value=${x.value}]`); }
-  if(x.name === 'lcPagou'){ S.pagou = x.value; if(S.pagou === 'sim' && (!v.dataEntrada || v.dataEntrada > telas().hoje())) v.dataEntrada = telas().hoje(); else if(S.pagou === 'nao') v.dataEntrada = (S.item.dados || {}).entradaEm || v.dataEntrada || ''; return pintarE('', `[name=lcPagou][value=${x.value}]`); }
+  if(x.name === 'lcPagou'){ S.pagou = x.value; if(S.pagou === 'sim' && (!v.dataEntrada || v.dataEntrada > telas().hoje())) v.dataEntrada = telas().hoje(); else if(S.pagou === 'nao') v.dataEntrada = v.fluxoCliente?.find(z=>z.tipo==='entrada')?.data || (S.item.dados || {}).entradaEm || v.dataEntrada || ''; return pintarE('', `[name=lcPagou][value=${x.value}]`); }
   if(id === 'lc_pct'){ const n = lerNum(x.value); v.pct = isFinite(n) && n > 0 && n <= 100 ? n : ''; S.pctMao = true; }
   else if(id === 'lc_valor' || id === 'lc_ent'){ const n = lerNum(x.value); v[id === 'lc_ent' ? 'entrada' : 'valorImovel'] = isFinite(n) && n >= 0 ? n : ''; }
   else if(id === 'lc_data') v.dataVenda = x.value; else if(id === 'lc_uni') v.unidade = x.value.trim(); else if(id === 'lc_cli') v.cliente = x.value.trim();
@@ -304,6 +327,10 @@ function mudou(e){
 function pintarE(id, seletor){ pintar(); const x = id ? $(id) : $('lcFolha').querySelector(seletor); if(x) x.focus({preventScroll: true}); }
 function clicou(e){
   const q = s => e.target.closest(s); let b;
+  if(q('[data-contrato]')&&!S.gravando)return contrato();
+  if(q('[data-limpar-fluxo]')&&S.antes&&!S.gravando){
+    Object.assign(S,S.antes,{antes:null,contrato:null,erro:'',campo:''});return pintarE('','[data-contrato]');
+  }
   if(q('[data-fechar]')) return fechar();
   if(q('[data-pular]')){ S.puladas.add(S.item.crmId); return proxima(S.item.crmId) || fechar(); }
   if((b = q('[data-pct-usar]'))){ S.v.pct = Number(b.dataset.pctUsar); S.pctMao = true; return pintarE('lc_pct'); }
@@ -320,7 +347,7 @@ async function lancar(){
   if(S.gravando) return; const t = telas(), v = rascunho(), f = F();
   if(!v.cliente) return falhou('Falta o nome do cliente.', 'lc_cli'); if(!v.construtora) return falhou('Escolha a construtora.', 'lc_cons'); if(!v.corretor) return falhou('Escolha o corretor que leva a comissão.', 'lc_cor');
   if(!(v.valorImovel > 0)) return falhou('Falta o valor do imóvel.', 'lc_valor'); if(!(v.pct > 0)) return falhou('Falta o % de comissão da construtora.', 'lc_pct'); if(!v.jeito) return falhou('Diga como a comissão chega.');
-  if(!S.pagou) return falhou('Diga se o cliente já pagou a entrada.'); if(!DATA.test(v.dataEntrada || '')) return falhou(S.pagou === 'sim' ? 'Diga o dia em que o cliente pagou.' : 'Diga quando a entrada vence.', 'lc_entData');
+  if(!v.semEntrada&&!S.pagou) return falhou('Diga se o cliente já pagou a entrada.'); if(!v.semEntrada&&!DATA.test(v.dataEntrada || '')) return falhou(S.pagou === 'sim' ? 'Diga o dia em que o cliente pagou.' : 'Diga quando a entrada vence.', 'lc_entData');
   if(S.pagou === 'sim' && v.dataEntrada > t.hoje()) return falhou('A data do pagamento não pode ser depois de hoje.', 'lc_entData');
   const sc = t.motor.schedule(v); if(sc.semParcela) return falhou(`Faltam ${rs(sc.restante)} de comissão: diga a parcela do cliente ou escolha outro jeito de receber.`, 'lc_parc');
   const item = S.item, mapa = aprender(v), novo = S.novo, gravar = S.gravar && f.existe && f.pct !== v.pct; S.gravando = true; S.erro = ''; const b = $('lcFolha').querySelector('[data-lancar]'); b.disabled = true; b.textContent = 'Lançando…';

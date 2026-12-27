@@ -53,11 +53,12 @@ const ultimoDia = (y, m) => new Date(y, m, 0).getDate();
 
 /* ---------- situações e faixas de atraso ---------- */
 const BALDES = [
-  {id: 'atrasado', rot: 'Atrasado', dica: 'a construtora não repassou', um: 'lançamento', varios: 'lançamentos'},
-  {id: 'cliente', rot: 'Sem confirmação', dica: 'parcela vencida, ninguém confirmou se o cliente pagou', um: 'parcela', varios: 'parcelas'},
-  {id: 'aguardando', rot: 'Aguardando entrada', dica: 'começa quando o cliente pagar a entrada', um: 'venda', varios: 'vendas'},
-  {id: 'pago', rot: 'Cliente já pagou', dica: 'só falta a construtora repassar', um: 'lançamento', varios: 'lançamentos'},
+  {id: 'atrasado', rot: 'Repasse em atraso', dica: 'a construtora não repassou', um: 'lançamento', varios: 'lançamentos'},
+  {id: 'cliente', rot: 'Parcela vencida', dica: 'parcela vencida, ninguém confirmou se o cliente pagou', um: 'parcela', varios: 'parcelas'},
+  {id: 'aguardando', rot: 'Entrada a confirmar', dica: 'começa quando o cliente pagar a entrada', um: 'venda', varios: 'vendas'},
+  {id: 'pago', rot: 'Aguardando repasse', dica: 'só falta a construtora repassar', um: 'lançamento', varios: 'lançamentos'},
   {id: 'avencer', rot: 'Parcela a vencer', dica: 'depende do cliente pagar ou da data programada', um: 'parcela', varios: 'parcelas'},
+  {id: 'revisar', rot: 'A revisar', dica: 'confira a origem e o cronograma', um: 'lançamento', varios: 'lançamentos'},
   {id: 'recebido', rot: 'Recebido', dica: 'já caiu na conta', um: 'lançamento', varios: 'lançamentos'}
 ];
 const BALDE = Object.fromEntries(BALDES.map(b => [b.id, b]));
@@ -66,7 +67,8 @@ const ARECEBER = new Set(['pago', 'avencer']);
 BALDE.areceber = {id: 'areceber', rot: 'A receber', dica: 'cliente já pagou e parcelas a vencer', um: 'lançamento', varios: 'lançamentos'};
 // marcar várias: só parcela de cliente ainda sem confirmação
 const MARCAVEL = new Set(['cliente', 'avencer']);
-const marcavel = it => MARCAVEL.has(it.b) && (it.p.idx > 0 || it.p.boleto) && !it.p.pago && !it.p.clientePagou && (!it.p.programado || it.p.boleto);
+const parcelaDeCliente = p => !p.saldoFluxo && (p.idx > 0 || p.boleto || (p.fluxo && p.semEntrada));
+const marcavel = it => MARCAVEL.has(it.b) && parcelaDeCliente(it.p) && !it.p.pago && !it.p.clientePagou && (!it.p.programado || it.p.boleto);
 const chave = it => it.s.id + '|' + it.p.idx;
 const FAIXAS = [
   {id: 'a', rot: 'até 7 dias', de: -Infinity, ate: 7},
@@ -104,9 +106,9 @@ function intervalo(p, hoje, de, ate){
 
 /* ---------- estado da tela ---------- */
 // corretores: nomes marcados; construtoras: nomes marcados já normalizados (nz); msel: a lista aberta ('corretor' ou 'construtora')
-const C = {balde: null, modo: 'lista', faixa: null, q: '', corretores: new Set(), construtoras: new Set(), msel: null, mselQ: '', mselAbrindo: false, tipo: '', periodo: '', de: '', ate: '', aberto: null, limite: 80, abertos: new Set(), fechados: new Set(), marcar: false, sel: new Set()};
+const C = {balde: null, modo: 'lista', faixa: null, q: '', corretores: new Set(), construtoras: new Set(), msel: null, mselQ: '', mselAbrindo: false, tipo: '', periodo: '', de: '', ate: '', aberto: null, limite: 12, abertos: new Set(), fechados: new Set(), marcar: false, sel: new Set()};
 const algumFiltro = () => !!(C.q || C.corretores.size || C.construtoras.size || C.tipo || C.periodo);
-const limparFiltros = () => { Object.assign(C, {q: '', tipo: '', periodo: '', de: '', ate: '', faixa: null, limite: 80, msel: null, mselQ: ''}); C.corretores.clear(); C.construtoras.clear(); };
+const limparFiltros = () => { Object.assign(C, {q: '', tipo: '', periodo: '', de: '', ate: '', faixa: null, limite: 12, msel: null, mselQ: ''}); C.corretores.clear(); C.construtoras.clear(); };
 
 /* ---------- dados ---------- */
 function montar(t){
@@ -120,13 +122,14 @@ function montar(t){
     const venc = s.entradaPaga === false ? vencEntrada(s, hoje, P) : null;
     const nParc = sc.list.length - (sc.list[0] && sc.list[0].semEntrada ? 0 : 1);
     for(const p of sc.list){
-      const b = baldeDe(p);
+      const etapa=window.RadarReceber?.etapa?.(s,p,hoje);
+      const b = ({entrada:'aguardando',atraso:'atrasado',parcela:'cliente',espera:'pago',futuro:'avencer',revisar:'revisar',recebido:'recebido'})[etapa]||baldeDe(p);
       let idade = 0;
       if(b === 'atrasado') idade = dias(p.dataRecebimento, hoje);
       else if(b === 'cliente') idade = dias(p.dataCliente, hoje);
       else if(b === 'aguardando') idade = venc ? dias(venc, hoje) : 0;
       const dref = p.pago ? (p.dataPago || p.dataCaixa || p.dataRecebimento || '') : (p.dataRecebimento || '');
-      const it = {p, s, sc, v, b, idade, venc, dref, nParc, rotulo: p.aDefinir ? (p.tipo === 'Financiamento' ? 'No financiamento' : 'Falta o cronograma') : p.idx === 0 && !p.semEntrada ? 'Entrada' : `${p.tipo} de ${nParc}`};
+      const it = {p, s, sc, v, b, idade, venc, dref, nParc, rotulo: p.fluxo ? p.tipo : p.aDefinir ? (p.tipo === 'Financiamento' ? 'No financiamento' : 'Falta o cronograma') : p.idx === 0 && !p.semEntrada ? 'Entrada' : `${p.tipo} de ${nParc}`};
       itens.push(it); v.itens.push(it);
     }
   }
@@ -449,11 +452,12 @@ function principal(it, hoje){
   if(b === 'aguardando') return {acao: 'entradaPaga', rot: 'Entrada paga'};
   if(b === 'pago') return {acao: 'recebido', rot: 'Recebido'}; // o cliente já pagou: a construtora pode pagar antes do prazo
   if(b === 'avencer' && p.programado && !p.boleto) return p.dataRecebimento && p.dataRecebimento <= addD(segunda(hoje), 6) ? {acao: 'recebido', rot: 'Recebido'} : null;
-  if(b === 'avencer' && (p.idx > 0 || p.boleto) && p.dataCliente && p.dataCliente <= addD(hoje, 7)) return {acao: 'clientePagou', rot: 'Cliente pagou'};
+  if(b === 'avencer' && parcelaDeCliente(p) && p.dataCliente && p.dataCliente <= addD(hoje, 7)) return {acao: 'clientePagou', rot: 'Cliente pagou'};
   return null;
 }
 function quando(it, hoje){
   const {p, b} = it;
+  if(b === 'revisar') return '<b>A conferir</b><small>Ver contrato</small>';
   if(b === 'atrasado') return `<b>${dm(p.dataRecebimento)}</b><small class="atr">atrasada ${pl(it.idade, 'dia', 'dias')}</small>`;
   if(b === 'cliente') return `<b>${dm(p.dataCliente)}</b><small class="cli">venceu há ${pl(it.idade, 'dia', 'dias')}</small>`;
   if(b === 'aguardando') return `<b>${dm(it.venc)}</b>${it.idade > 0 ? `<small class="atr">entrada venceu há ${pl(it.idade, 'dia', 'dias')}</small>` : it.idade === 0 ? '<small>entrada vence hoje</small>' : `<small>entrada vence em ${pl(-it.idade, 'dia', 'dias')}</small>`}`;
@@ -461,8 +465,8 @@ function quando(it, hoje){
   if(b === 'pago') return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b><small class="ok">${p.programado && !p.boleto ? 'programado pela construtora' : (p.idx === 0 && !p.semEntrada ? 'entrada paga ' : 'cliente pagou ') + dm(p.dataClientePagou || p.dataCliente)}</small>`;
   if(b === 'avencer' && p.programado && !p.boleto) return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b><small>programado pela construtora</small>`;
   if(b === 'avencer') return `<b>${p.dataCliente ? dm(p.dataCliente) : 'sem data'}</b><small>${p.boleto ? 'boleto da pagadoria' : p.estimada ? 'previsão: +30 dias' : p.manual ? 'data ajustada' : p.dataRecebimento ? 'prazo ' + dm(p.dataRecebimento) : ''}</small>`;
-  const sub = (p.idx > 0 || p.boleto) && p.clientePagou ? `<small class="ok">cliente pagou ${dm(p.dataClientePagou || p.dataCliente)}</small>`
-    : p.estimada ? '<small>previsão: +30 dias</small>' : p.manual ? '<small>data ajustada</small>' : p.idx > 0 && p.dataCliente ? `<small>cliente paga ${dm(p.dataCliente)}</small>` : '';
+  const sub = parcelaDeCliente(p) && p.clientePagou ? `<small class="ok">cliente pagou ${dm(p.dataClientePagou || p.dataCliente)}</small>`
+    : p.estimada ? '<small>previsão: +30 dias</small>' : p.manual ? '<small>data ajustada</small>' : parcelaDeCliente(p) && p.dataCliente ? `<small>cliente paga ${dm(p.dataCliente)}</small>` : '';
   return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b>${sub}`;
 }
 const quem = s => [s.corretor, s.construtora, s.unidade ? 'un. ' + s.unidade : ''].filter(Boolean).map(esc).join(' · ');
@@ -627,7 +631,7 @@ function htmlFaixa(T){
   return `<div class="rc-faixa" role="group" aria-label="Situação dos lançamentos">` + BALDES.map(b => {
     const t = T[b.id];
     const sub = t.n ? pl(t.n, b.um, b.varios) : b.id === 'aguardando' ? 'nenhuma venda' : b.dica;
-    return `<button type="button" class="rc-b ${b.id}${t.n ? '' : ' zero'}" data-balde="${b.id}" aria-pressed="${C.balde === b.id || (C.balde === 'areceber' && ARECEBER.has(b.id))}" title="${esc(b.rot + ': ' + b.dica)}"><span class="r">${esc(b.rot)}</span><span class="v">${R0(t.valor)}</span><span class="s">${esc(sub)}</span></button>`;
+    return `<button type="button" class="rc-b ${b.id}${t.n ? '' : ' zero'}" data-balde="${b.id}" aria-pressed="${C.balde === b.id || (C.balde === 'areceber' && ARECEBER.has(b.id))}" title="${esc(b.rot + ': ' + b.dica)}"><span class="r">${esc(b.rot)}</span><span class="v">${R2(t.valor)}</span><span class="s">${esc(sub)}</span></button>`;
   }).join('') + `<button type="button" class="rc-b tudo" data-balde="tudo" aria-pressed="${C.balde === 'tudo'}"><span class="r">Ver tudo</span></button></div>`;
 }
 
@@ -718,15 +722,15 @@ function desenhar(){
   const T = contar(F);
   const fa = t.instFiltro ? t.instFiltro() : null;
   if(C.filtroApp === undefined) C.filtroApp = fa;
-  else if(fa !== C.filtroApp){ C.filtroApp = fa; const m = FILTRO_ANTIGO[fa]; if(m) Object.assign(C, {balde: m.balde, periodo: m.periodo || '', modo: m.modo || 'lista', faixa: null, limite: 80}); }
-  if(!C.balde) C.balde = T.atrasado.n ? 'atrasado' : T.cliente.n ? 'cliente' : 'pago';
+  else if(fa !== C.filtroApp){ C.filtroApp = fa; const m = FILTRO_ANTIGO[fa]; if(m) Object.assign(C, {balde: m.balde, periodo: m.periodo || '', modo: m.modo || 'lista', faixa: null, limite: 12}); }
+  if(!C.balde) C.balde = BALDES.find(b=>T[b.id].n)?.id || 'tudo';
   if(!MARCAVEL.has(C.balde) || !podeAgir()){ C.marcar = false; C.sel.clear(); }
   const tudo = C.balde === 'tudo' || C.balde === 'areceber';
   const L = daSituacao(F);
   const nL = C.balde === 'aguardando' ? new Set(L.map(it => it.s.id)).size : L.length;
   const soma = L.reduce((a, it) => a + it.p.comissao, 0), emp = L.reduce((a, it) => a + it.p.empresa, 0);
   const rotB = C.balde === 'tudo' ? 'Todos os lançamentos' : BALDE[C.balde].rot;
-  const resumo = `<div class="rc-resumo" aria-live="polite"><b>${rotB}</b>${C.faixa ? ' · ' + esc(FAIXAS.find(f => f.id === C.faixa).rot) : ''}: <b>${pl(nL, C.balde === 'aguardando' ? 'venda' : 'lançamento', C.balde === 'aguardando' ? 'vendas' : 'lançamentos')}</b> · comissão <b>${R2(soma)}</b> · empresa <b>${R2(emp)}</b> · corretores <b>${R2(soma - emp)}</b></div>`;
+  const resumo = `<div class="rc-resumo" aria-live="polite"><b>${rotB}</b>${C.faixa ? ' · ' + esc(FAIXAS.find(f => f.id === C.faixa).rot) : ''} · <b>${pl(nL, C.balde === 'aguardando' ? 'venda' : 'lançamento', C.balde === 'aguardando' ? 'vendas' : 'lançamentos')}</b> · comissão <b>${R2(soma)}</b> · empresa <b>${R2(emp)}</b> · corretores <b>${R2(soma - emp)}</b></div>`;
   const modoBtn = (m, r) => `<button type="button" data-modo="${m}" aria-pressed="${C.modo === m}">${r}</button>`;
   const head = `<div class="card-head"><div><h2>Cronograma de recebimentos</h2><p>Cada lançamento está em uma situação só. Clique numa delas para ver a lista.</p></div><div class="spacer"></div>`
     + `<div class="rc-cab-acoes"><div class="rc-seg" role="group" aria-label="Como ver">${modoBtn('lista', 'Lista')}${modoBtn('cliente', 'Por cliente')}${modoBtn('construtora', 'Por construtora')}</div>${podeExportar() ? '<button type="button" class="btn sm ghost" data-acao="exportar">Exportar</button>' : ''}</div></div>`;
@@ -831,6 +835,10 @@ function cronogramaConstrutora(id){
   const D = montar(t); const v = D.vendas.get(id); if(!v) return;
   const {s, sc} = v;
   const tem = Array.isArray(s.programado) && s.programado.length;
+  if(s.fluxoCliente && s.fluxoCliente.length && ['recebimentos','repasses','clientePagou','cobrancas','datasPrevistas','valoresPrevistos'].some(k=>Object.keys(s[k]||{}).length)){
+    aviso('Existem baixas, ajustes ou cobranças vinculados. Para preservar o histórico, o cronograma atual foi mantido.');
+    return;
+  }
   // começa pelo que já está programado; sem isso, pelo cronograma calculado de hoje
   let L = (tem ? s.programado : sc.list.map(p => ({data: p.dataRecebimento || '', valor: Math.round(p.comissao * 100) / 100}))).map(x => ({data: x.data || '', valor: x.valor}));
   if(!L.length) L = [{data: '', valor: ''}];
@@ -884,6 +892,7 @@ function cronogramaConstrutora(id){
     const lista = ler().map(x => ({data: x.data, valor: parseFloat(String(x.valor).replace(',', '.'))})).filter(x => x.data || x.valor);
     const ruim = lista.find(x => !/^\d{4}-\d{2}-\d{2}$/.test(x.data) || !(x.valor > 0));
     if(!lista.length || ruim){ aviso('Preencha a data e o valor de cada pagamento.'); return; }
+    if(s.fluxoCliente && s.fluxoCliente.length && Math.abs(total()-sc.total)>0.005){ aviso('Confira os valores. O cronograma precisa somar ' + R2(sc.total) + '.'); return; }
     fechar();
     if(emPrevia() || !a || typeof a.salvarProgramado !== 'function') aviso(`Prévia: ${pl(lista.length, 'pagamento programado', 'pagamentos programados')} pela construtora, ${R2(lista.reduce((x, y) => x + y.valor, 0))}. Nada foi gravado.`);
     else a.salvarProgramado(id, lista);
@@ -989,15 +998,22 @@ function painel(D){
     const pode = podeAgir();
     if(a) bts.push(`<button type="button" class="btn sm primary" data-acao="${a.acao}">${a.rot}</button>`);
     if(!p.pago){
-      if((p.idx > 0 || p.boleto) && !p.clientePagou && (!a || a.acao !== 'clientePagou')) bts.push(`<button type="button" class="btn sm" data-acao="clientePagou">Cliente pagou</button>`);
+      if(parcelaDeCliente(p) && !p.clientePagou && (!a || a.acao !== 'clientePagou')) bts.push(`<button type="button" class="btn sm" data-acao="clientePagou">Cliente pagou</button>`);
       if(it.b !== 'aguardando' && (!a || a.acao !== 'recebido')) bts.push(`<button type="button" class="btn sm" data-acao="recebido">Recebido</button>`);
       if(it.b === 'cliente') bts.push(`<button type="button" class="btn sm" data-acao="cobrado">Cobrado</button>`, `<button type="button" class="btn sm" data-acao="copiarMensagem">Copiar mensagem</button>`, ...(p.boleto ? [] : [`<button type="button" class="btn sm ghost" data-acao="adiar">Adiar</button>`]));
-      if(p.idx > 0 && !p.programado && !p.aDefinir) bts.push(`<button type="button" class="btn sm ghost" data-acao="ajustarData">Ajustar data</button>`);
+      if(parcelaDeCliente(p) && !p.programado && !p.aDefinir) bts.push(`<button type="button" class="btn sm ghost" data-acao="ajustarData">Ajustar data</button>`);
     } else bts.push(`<button type="button" class="btn sm ghost" data-acao="desfazer">Desfazer recebimento</button>`);
     const dl = [];
     // pagamento programado: a data é a do portal da construtora, não a do cliente
     const prog = p.programado && !p.boleto && p.idx > 0;
-    if(prog) dl.push(['Programado pela construtora', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
+    if(it.b==='revisar'&&!p.saldoFluxo)dl.push(['Situação','Confira a origem, o pagamento do cliente e os dados da venda.']);
+    else if(p.saldoFluxo) dl.push(['Origem', p.pago ? 'Complemento de comissão' : 'O fluxo do cliente não cobre toda a comissão. Falta definir o repasse deste saldo.']);
+    else if(p.fluxo){
+      dl.push(['Contrato', R2(p.valorCliente) + ' em ' + dmy(p.dataContrato)]);
+      dl.push(['Abatimento', p.pago ? 'Valor recebido' : p.valorManual ? 'Valor ajustado' : esc(String(s.pctAbatimento ?? 50).replace('.', ',')) + '% até quitar a comissão']);
+      dl.push(['Cliente', p.clientePagou ? 'Pagou em ' + dmy(p.dataClientePagou) : p.manual ? 'Previsão ajustada para ' + dmy(p.dataCliente) : 'Sem confirmação']);
+    }
+    else if(prog) dl.push(['Programado pela construtora', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
     else if(p.idx > 0 || p.semEntrada) dl.push(['Cliente paga', `${dmy(p.dataCliente)}${p.clientePagou ? ` · pagou ${dmy(p.dataClientePagou || p.dataCliente)}` : it.b === 'cliente' ? ` · venceu há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
     else dl.push(['Entrada do cliente', `${R2(p.valorCliente)} · ${it.b === 'aguardando' ? (it.idade > 0 ? `venceu ${dmy(it.venc)}, há ${pl(it.idade, 'dia', 'dias')}` : `vence ${dmy(it.venc)}`) : 'paga'}`]);
     if(!prog) dl.push([p.boleto ? 'Prazo da pagadoria' : 'Prazo da construtora', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
@@ -1019,7 +1035,7 @@ function painel(D){
     if(podeAgir() && adiantadas.length) bt.push(`<button type="button" class="btn sm ghost" data-desadiantar>Desfazer adiantamento</button>`);
     if(lin.length || bt.length) adi = `<div class="rc-adi">${lin.join('')}${bt.length ? `<div class="bts">${bt.join('')}</div>` : ''}</div>`;
   }
-  const curtoB = {atrasado: 'Atrasado', cliente: 'Sem confirm.', aguardando: 'Aguarda', pago: 'Já pagou', avencer: 'A vencer', recebido: 'Recebido'};
+  const curtoB = {revisar:'A revisar', atrasado: 'Atrasado', cliente: 'Sem confirm.', aguardando: 'Aguarda', pago: 'Já pagou', avencer: 'A vencer', recebido: 'Recebido'};
   const temProg = sc.list.some(x => x.programado);
   const btProg = podeAgir() && !sc.distrato ? `<button type="button" class="btn sm ghost" data-prog>${temProg ? 'Editar cronograma da construtora' : 'Cronograma da construtora'}</button>` : '';
   const parc = `<div><div class="rc-h3"><h3>Todas as parcelas</h3>${btProg}</div>${temProg ? (sc.list.every(x => x.boleto) ? '<p class="rc-prog-nota">Boletos da pagadoria: cada parcela espera o cliente pagar o boleto.</p>' : '<p class="rc-prog-nota">Datas e valores programados pela construtora (portal).</p>') : ''}<div class="tscroll"><table class="rc-parc"><thead><tr><th>Lançamento</th><th>Cliente</th><th>Repasse</th><th class="r">Comissão</th><th>Situação</th></tr></thead><tbody>`
@@ -1072,15 +1088,15 @@ function ligar(el){
       if(a === 'pronto'){ fecharMsel(el, true); return; }
       if(a === 'limpar') sel.clear();
       else el.querySelectorAll('.msel-pop .msel-op:not([hidden]) [data-msel-ck]').forEach(x => sel.add(x.dataset.mselCk));
-      C.limite = 80; desenhar(); return;
+      C.limite = 12; desenhar(); return;
     }
     const bb = e.target.closest('[data-balde]');
-    if(bb){ const b = bb.dataset.balde; C.balde = b; C.faixa = null; C.limite = 80; C.marcar = false; C.sel.clear(); desenhar(); const f = el.querySelector(`[data-balde="${b}"]`); if(f) f.focus(); return; }
-    const md = e.target.closest('[data-modo]'); if(md){ C.modo = md.dataset.modo; C.limite = 80; C.marcar = false; C.sel.clear(); desenhar(); const f = el.querySelector(`[data-modo="${C.modo}"]`); if(f) f.focus(); return; }
-    const fx = e.target.closest('.rc-idade [data-f]'); if(fx){ C.faixa = C.faixa === fx.dataset.f ? null : fx.dataset.f; C.limite = 80; desenhar(); const f = el.querySelector(`.rc-idade [data-f="${fx.dataset.f}"]`); if(f) f.focus(); return; }
+    if(bb){ const b = bb.dataset.balde; C.balde = b; C.faixa = null; C.limite = 12; C.marcar = false; C.sel.clear(); desenhar(); const f = el.querySelector(`[data-balde="${b}"]`); if(f) f.focus(); return; }
+    const md = e.target.closest('[data-modo]'); if(md){ C.modo = md.dataset.modo; C.limite = 12; C.marcar = false; C.sel.clear(); desenhar(); const f = el.querySelector(`[data-modo="${C.modo}"]`); if(f) f.focus(); return; }
+    const fx = e.target.closest('.rc-idade [data-f]'); if(fx){ C.faixa = C.faixa === fx.dataset.f ? null : fx.dataset.f; C.limite = 12; desenhar(); const f = el.querySelector(`.rc-idade [data-f="${fx.dataset.f}"]`); if(f) f.focus(); return; }
     const gr = e.target.closest('[data-grupo]');
     if(gr){ const k = gr.dataset.grupo; const ab = gr.getAttribute('aria-expanded') === 'true'; if(ab){ C.abertos.delete(k); C.fechados.add(k); } else { C.fechados.delete(k); C.abertos.add(k); } desenhar(); const f = el.querySelector(`[data-grupo="${CSS.escape(k)}"]`); if(f) f.focus(); return; }
-    if(e.target.closest('[data-mais]')){ C.limite += 80; desenhar(); return; }
+    if(e.target.closest('[data-mais]')){ C.limite += 12; desenhar(); return; }
     if(e.target.closest('[data-limpar]')){ limparFiltros(); desenhar(); return; }
     if(e.target.closest('[data-marcar]')){ C.marcar = true; C.sel.clear(); desenhar(); const f = el.querySelector('[data-sel-todas]'); if(f) f.focus(); return; }
     if(e.target.closest('[data-sel-cancelar]')){ C.marcar = false; C.sel.clear(); desenhar(); const f = el.querySelector('[data-marcar]'); if(f) f.focus(); return; }
@@ -1110,13 +1126,13 @@ function ligar(el){
       return;
     }
     const c = e.target.dataset.campo; if(!c) return;
-    if(c === 'q'){ C.q = e.target.value; clearTimeout(tm); tm = setTimeout(() => { C.limite = 80; desenhar(); }, 180); return; }
+    if(c === 'q'){ C.q = e.target.value; clearTimeout(tm); tm = setTimeout(() => { C.limite = 12; desenhar(); }, 180); return; }
   });
   el.addEventListener('change', e => {
     const ck = e.target.dataset ? e.target.dataset.mselCk : null;
-    if(ck != null){ const sel = C.msel === 'corretor' ? C.corretores : C.construtoras; if(e.target.checked) sel.add(ck); else sel.delete(ck); C.limite = 80; desenhar(); return; }
+    if(ck != null){ const sel = C.msel === 'corretor' ? C.corretores : C.construtoras; if(e.target.checked) sel.add(ck); else sel.delete(ck); C.limite = 12; desenhar(); return; }
     const c = e.target.dataset.campo; if(!c || c === 'q') return;
-    C[c] = e.target.value; C.limite = 80; desenhar();
+    C[c] = e.target.value; C.limite = 12; desenhar();
   });
   el.addEventListener('keydown', e => {
     if(!C.msel || !e.target.closest || !e.target.closest('.msel')) return;

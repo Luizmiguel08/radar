@@ -390,6 +390,54 @@ raiz.RadarCaixaNucleo = Nucleo;
 
 /* =================== tela (só no navegador) =================== */
 const CSS = `
+#sec-caixa .cx-atalhos{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 18px;margin-bottom:14px}
+#sec-caixa .cx-atalhos h2{color:var(--ink);font-size:20px;line-height:1.2;margin:0}
+#sec-caixa .cx-atalhos nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#sec-caixa .cx-atalhos button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:12.5px;color:var(--ink-2);font-weight:600;min-height:36px;padding:7px 12px}
+#sec-caixa .cx-atalhos button:hover{background:var(--surface-2);border-color:var(--line-strong)}
+#sec-caixa button:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+#sec-caixa .cx-atalhos strong{color:var(--crit);background:var(--crit-bg);font-size:12px;padding:1px 6px;border-radius:12px}
+#sec-caixa button.kpi{color:var(--ink);text-align:left;display:flex;align-items:stretch;flex-direction:column;gap:5px;min-width:0}
+#sec-caixa button.kpi:hover{border-color:var(--line-strong)}
+#sec-caixa .cx-cartoes .label{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#sec-caixa .cx-cartoes .label svg{flex:none;width:15px;height:15px;stroke:var(--muted)}
+#sec-caixa .cx-cartoes .kpi-value{overflow-wrap:anywhere;line-height:1.25}
+#sec-caixa .cx-cartoes .delta{margin-top:auto;line-height:1.4}
+#sec-caixa .cx-cartoes .cx-faixa{height:4px;display:block;border-radius:8px;background:var(--surface-2);margin:3px 0 0;overflow:hidden}
+#sec-caixa .cx-cartoes .cx-faixa i{display:block;border-radius:inherit;height:100%;background:var(--cx-cor)}
+#sec-caixa .card[id]{scroll-margin-top:90px}
+#sec-caixa .cx-destaques{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr));gap:12px;margin:12px 0 16px}
+#sec-caixa .cx-destaques>div{background:var(--surface-2);border-radius:8px;padding:12px 16px;display:grid;align-content:start;gap:3px;line-height:1.45;color:var(--ink-2);font-size:12.5px}
+#sec-caixa .cx-destaques b{font-size:19px;letter-spacing:-.4px;color:var(--ink);overflow-wrap:anywhere}
+#sec-caixa .cx-destaques small{font-size:12px;color:var(--muted)}
+#sec-caixa .cx-meses{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:15px}
+#sec-caixa .cx-mes{padding:10px;min-width:0;border:1px solid var(--line);border-radius:8px}
+#sec-caixa .cx-mes.neg{background:var(--crit-bg);border-color:transparent}
+#sec-caixa .cx-mes span{display:block;line-height:1.55;color:var(--muted);font-size:12px;font-weight:600}
+#sec-caixa .cx-mes strong{display:block;letter-spacing:-.35px;font-size:15px;overflow-wrap:anywhere;padding:4px 0}
+#sec-caixa .cx-mes.neg strong{color:var(--crit)}
+#sec-caixa .cx-mes small{display:block;line-height:1.6;font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#sec-caixa .cx-legenda{display:flex;align-items:center;flex-wrap:wrap;gap:8px 15px;font-size:12.5px;margin-top:14px;color:var(--muted)}
+#sec-caixa .cx-saida{color:var(--crit)}
+#sec-caixa .cx-legenda i{display:inline-block;background:currentColor;width:8px;height:8px;border-radius:3px;margin-right:5px}
+#sec-caixa .cx-aviso{background:var(--warn-bg);border:0;color:var(--warn);border-radius:8px;margin:10px 0}
+#sec-caixa .cx-aviso small{font-size:12px}
+#sec-caixa .cx-fixos .who,#sec-caixa .cx-lanc .who{overflow-wrap:anywhere}
+#sec-caixa .cx-conf{line-height:1.5}
+#sec-caixa .filters input,#sec-caixa .filters select{max-width:100%;min-width:0}
+@media(max-width:1200px){#sec-caixa .cx-meses{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:610px){
+#sec-caixa .kpis.cx-cartoes{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#sec-caixa .cx-cartoes button.kpi{padding:12px 10px;gap:4px}
+#sec-caixa .cx-cartoes .kpi-value{font:600 clamp(14px,4.25vw,20px)/1.25 var(--letra);letter-spacing:-.45px}
+#sec-caixa .cx-cartoes .label{font-size:12.5px;font-weight:600}
+#sec-caixa .cx-cartoes .delta{font-size:11px}
+#sec-caixa .cx-atalhos nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+#sec-caixa .cx-atalhos button:last-child:nth-child(odd){grid-column:1/-1}
+#sec-caixa .cx-atalhos button{min-height:40px;font-size:12px;padding:6px}
+#sec-caixa .cx-meses{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#sec-caixa .filters select,#sec-caixa .filters input{width:100%;min-height:42px}
+#sec-caixa .card[id]{scroll-margin-top:70px}}
 #sec-caixa .cx-tab{min-width:760px;font-size:12.5px}
 #sec-caixa .cx-tab th,#sec-caixa .cx-tab td{padding:8px 7px}
 #sec-caixa .cx-tab th:first-child,#sec-caixa .cx-tab td:first-child{position:sticky;left:0;background:var(--surface);z-index:1;min-width:250px;white-space:nowrap}
@@ -429,7 +477,7 @@ const CSS = `
 `;
 const MES3 = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const NUM = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 0});
-const E = {ctx: null, fonte: null, dados: null, M: null, carregando: false, erro: '', versao: 0, pintado: null, limite: 80, f: {cat: '', linha: '', q: ''}, previa: null, ocupado: false, pdfjs: null, todosFixos: false};
+const E = {ctx: null, fonte: null, dados: null, M: null, carregando: false, erro: '', versao: 0, pintado: null, limite: 80, f: {cat: '', linha: '', q: '', movimento: ''}, previa: null, ocupado: false, pdfjs: null, todosFixos: false};
 const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
 const secao = () => document.getElementById('sec-caixa');
@@ -527,7 +575,7 @@ function pintar(){
     try{ conjunto=OF.combinar(E.dados,E.M,E.banco,hoje,Nucleo); }
     catch{ E.banco={estado:'parcial'}; conjunto={modelo:E.M,ate:E.M.ultimoDia}; }
     E.tela=conjunto.modelo;
-    painel=OF.cartao({...conjunto,banco:E.banco,ano,mes:Number(E.ctx.mes),admin:p,secrets:p?E.fonte.segredos():'',ocupado:E.consultando});
+    painel=OF.cartao({...conjunto,indicadores:!E.tela.lancs.length,banco:E.banco,ano,mes:Number(E.ctx.mes),admin:p,secrets:p?E.fonte.segredos():'',ocupado:E.consultando});
   }
   if(!E.tela.lancs.length){
     s.innerHTML = painel + (p ? importarHtml(true) : '<div class="card"><div class="empty">Nenhum lançamento disponível no Caixa.</div></div>');
@@ -538,38 +586,78 @@ function pintar(){
   const provisao=new Set(E.tela.lancs.filter(x=>x.finance).map(x=>x.data.slice(0,7)));
   R.meses.forEach((m,i)=>{if(provisao.has(m))R.conferencia[i]=null;});
   R.temBanco=R.meses.some(m=>provisao.has(m));
-  s.innerHTML = painel + kpisHtml(R, ano, p) + fixosHtml(p) + resultadoHtml(R) + lancHtml(ano, p) + (p ? importarHtml() : '');
+  s.innerHTML = kpisHtml(ano, p) + painel + fixosHtml(p) + previsaoHtml(p) + resultadoHtml(R) + lancHtml(ano, p) + (p ? importarHtml() : '');
   aberto.forEach(id=>{const d=document.getElementById(id);if(d)d.open=true;});
   pintarLista();
   E.pintado = chaveAtual();
 }
 
 /* ---------- blocos ---------- */
-function kpisHtml(R, ano, p){
-  const L = rot => (R.linhas.find(l => l.rot === rot) || {total: 0}).total;
-  const M = E.M, cx = M.caixinha;
-  const res = L('Resultado operacional'), rec = L('Receita de intermediação'), soc = -L('Sócios (retiradas menos aportes)');
-  const disp = (M.saldoConta || 0) + (cx ? cx.estimada : 0);
-  const venc = E.tela.fixos.filter(f => f.nivel === 'crit');
-  // o caixa da Fortal é a caixinha mais a conta; o previsto para o fim do mês seguinte vem da mesma previsão da Visão geral
-  const P = cx && M.saldoConta != null ? projecao(M, instDoRadar(), E.ctx.hoje) : null;
-  const prev = P && P.meses ? ` Previsto para o fim de ${MES3[+P.meses[1].mes.slice(5, 7) - 1]}/${P.meses[1].mes.slice(2, 4)}: ${R0(P.meses[1].termina)}.` : '';
-  return `<div class="kpis">
-    <div class="kpi"><div class="label">Caixa da empresa · PDF</div><div class="kpi-value tn">${M.saldoConta == null ? '—' : R0(disp)}</div><div class="delta">${M.saldoConta == null ? 'Importe um extrato para ver o saldo.' : cx ? `Caixinha ${R0(cx.estimada)} e conta ${R2(M.saldoConta)}, em ${dBR(M.ultimoDia)}${cx.data < M.ultimoDia ? ` (caixinha estimada a partir de ${dBR(cx.data)})` : ''}.${prev}` : `Conta ${R2(M.saldoConta)} em ${dBR(M.ultimoDia)} · caixinha não informada`}</div>${p ? '<button class="btn sm ghost cx-kbtn" type="button" data-cx="caixinha">Atualizar a caixinha</button>' : ''}</div>
-    <div class="kpi"><div class="label">Resultado operacional ${ano}</div><div class="kpi-value tn">${R0(res)}</div><div class="delta">Receita de intermediação ${R0(rec)}${rec > 0 ? ` · margem de ${(res / rec * 100).toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1})}%` : ''}</div></div>
-    <div class="kpi"><div class="label">Retiradas dos sócios ${ano}</div><div class="kpi-value tn">${R0(soc)}</div><div class="delta">${res > 0 ? `${Math.round(soc / res * 100)}% do resultado operacional` : 'Retiradas menos aportes'}</div></div>
-    <div class="kpi ${venc.length ? 'crit' : ''}"><div class="label">Contas que não apareceram</div><div class="kpi-value tn" style="${venc.length ? 'color:var(--crit)' : ''}">${venc.length}</div><div class="delta">${venc.length ? h(venc.slice(0, 3).map(f => f.n).join(', ')) + (venc.length > 3 ? '…' : '') : 'Nenhuma ausência de pagamento detectada no período coberto.'}</div></div>
-  </div>`;
+function kpisHtml(ano, p){
+  if(!OF || !OF.resumo) return '';
+  const mes = Number(E.ctx.mes), r = OF.resumo(E.tela, ano, mes);
+  const periodo = mes ? MES3[mes - 1] + '/' + ano : ano;
+  const conferir = E.tela.fixos.filter(f=>f.nivel==='crit').length;
+  const atalho = (id, nome) => `<button type="button" data-cx="ir" data-cx-alvo="${id}" aria-controls="${id}">${nome}</button>`;
+  const seta = '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15 15 5M5 5h10v10"/></svg>';
+  const maximo = Math.max(1, r.entradas, r.saidas);
+  const cartao = (direcao,nome,valor,cor,dica) => `<button type="button" class="kpi" data-cx="movimento" data-cx-dir="${direcao}" aria-controls="cxCardLanc" style="--cx-cor:var(--${cor})">
+    <span class="label">${nome}${seta}</span>
+    <span class="kpi-value tn" style="color:var(--cx-cor)">${r.n ? R2(valor/100) : '—'}</span>
+    <span class="delta">${r.n ? dica : 'Sem lançamentos'}</span>
+    <span aria-hidden="true" class="cx-faixa"><i style="width:${Math.abs(valor)*100/maximo}%"></i></span></button>`;
+  return `<div class="cx-atalhos"><h2>Movimentação · ${periodo}</h2>
+    <nav aria-label="Atalhos do caixa">
+      ${atalho('cxCardFixos','Contas fixas'+(conferir?` <strong>${conferir} a conferir</strong>`:''))}
+      ${atalho('cxCardLanc','Lançamentos')}
+      ${atalho('cxCardPrev','Previsão de caixa')}
+      ${atalho('cxCardRes','Resultado mensal')}
+      ${p?atalho('cxCardImp','Importar PDF'):''}
+    </nav></div>
+    <div class="kpis cx-cartoes">
+      ${cartao('entrada','Entradas',r.entradas,'good','Créditos na conta PJ')}
+      ${cartao('saida','Saídas',r.saidas,'crit','Incluem os custos fixos')}
+      ${cartao('fixos','Custos fixos',r.fixos,'blue-ink',r.saidas?(r.fixos*100/r.saidas).toLocaleString('pt-BR',{maximumFractionDigits:1})+'% das saídas':'Sem saídas no período')}
+      ${cartao('','Fluxo líquido',r.liquido,r.liquido<0?'crit':'ink','Entradas menos saídas')}
+    </div>`;
+}
+
+// A previsão usa apenas a base de PDFs, a caixinha e as comissões do Radar.
+function previsaoHtml(p){
+  const M=E.M, cx=M.caixinha, conta=M.saldoConta;
+  const P=projecao(M, cx && conta!=null ? instDoRadar() : [], E.ctx.hoje);
+  const data = m=>MES3[+m.slice(5,7)-1]+'/'+m.slice(2,4);
+  const falta = {extrato:'Falta o saldo de fechamento de um extrato em PDF.',caixinha:'Falta informar o saldo da caixinha.',meses:'Falta um mês completo de extratos para estimar as despesas.'};
+  const saldo = conta==null ? '—' : R2(conta+(cx ? cx.estimada : 0));
+  const previsao = P.meses ? `<div class="cx-legenda"><b>Saldo previsto no fim de cada mês</b><span class="cx-ent"><i></i>Entradas da Fortal</span><span class="cx-saida"><i></i>Despesas estimadas</span></div>
+    <div class="cx-meses">${P.meses.map(x=>`<div class="cx-mes tn${x.termina<0?' neg':''}"><span>${data(x.mes)}</span><strong>${R2(x.termina)}</strong><small class="cx-ent">+ ${R2(x.entra)}</small><small class="cx-saida">− ${R2(x.sai)}</small></div>`).join('')}</div>
+    <p class="cx-conf">Despesa mensal estimada em ${R2(P.tipico.total)} com base em ${P.tipico.meses.map(data).join(', ')}. No mês atual, descontamos apenas o que ainda falta gastar. A projeção considera a parte da Fortal nas comissões previstas.</p>`
+    : `<p class="cx-conf">${falta[P.falta]}</p>`;
+  return `<div class="card" id="cxCardPrev" style="margin-bottom:14px" tabindex="-1">
+    <div class="card-head"><div><h2>Previsão de caixa</h2><p>Base dos extratos em PDF e da caixinha. Movimentos recentes do Open Finance ficam fora da projeção.</p></div><span class="spacer"></span>${p ? '<button class="btn sm" type="button" data-cx="caixinha">Atualizar a caixinha</button>' : ''}</div>
+    <div class="cx-destaques"><div><span>${cx?'Caixa da empresa':'Saldo em conta'}</span><b class="tn">${saldo}</b><small>${conta==null?'Sem saldo informado':(cx?'Conta de '+R2(conta)+' em ':'Extrato de ')+dBR(M.ultimoDia)}</small></div>
+      <div><span>Caixinha${cx && M.ultimoDia && cx.data<M.ultimoDia?' estimada':''}</span><b class="tn">${cx?R2(cx.estimada):'—'}</b><small>${cx?'Saldo base de '+dBR(cx.data):'Não informada'}</small></div>
+      ${P.meses?`<div><span>Previsão até ${data(P.meses[5].mes)}</span><b class="tn" style="color:var(--${P.sobra<0?'crit':'good'})">${R2(P.sobra)}</b><small>${P.semFalta?'Sem saldo negativo nos seis meses':'Primeiro saldo negativo em '+data(P.meses.find(x=>x.termina<0).mes)}</small></div>`:''}
+    </div>${previsao}</div>`;
+}
+
+function operacaoHtml(R){
+  const L = rot => (R.linhas.find(l => l.rot === rot) || {total:0}).total;
+  const res=L('Resultado operacional'),rec=L('Receita de intermediação'),soc=-L('Sócios (retiradas menos aportes)');
+  const margem=rec>0?(res/rec*100).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'% de margem':'';
+  return `<div class="cx-destaques"><div><span>Receita de intermediação</span><b class="tn">${R2(rec)}</b></div>
+    <div><span>Resultado operacional</span><b class="tn">${R2(res)}</b><small>${margem}</small></div>
+    <div><span>Retiradas líquidas dos sócios</span><b class="tn">${R2(soc||0)}</b><small>Retiradas menos aportes${res>0?' · '+Math.round(soc/res*100)+'% do resultado operacional':''}</small></div></div>`;
 }
 
 function fixosHtml(p){
   const F = E.tela.fixos;
   const avisos=F.filter(f=>!f.fim && f.proximo && (f.faltam===-1 || f.faltam>=0&&f.faltam<=3));
-  const lembretes=avisos.length?`<div class="cx-prev" role="status"><b>Para conferir hoje</b>${avisos.map(f=>`<span>${h(f.n)} · ${dBR(f.proximo)} · ${f.faltam===-1?'Confira o movimento de ontem':h(f.situacao)}</span>`).join('')}<small>Confira o extrato antes de pagar. A identificação usa o nome da contraparte.</small></div>`:'';
+  const lembretes=avisos.length?`<div class="cx-prev cx-aviso" role="status"><b>Para conferir hoje</b>${avisos.map(f=>`<span>${h(f.n)} · ${dBR(f.proximo)} · ${f.faltam===-1?'Confira o movimento de ontem':h(f.situacao)}</span>`).join('')}<small>Confira o extrato antes de pagar. A identificação usa o nome da contraparte.</small></div>`:'';
   const passoTxt = n => n === 1 ? 'todo mês' : n === 12 ? 'uma vez por ano' : `a cada ${n} meses`;
   const linha = f => `<div class="cobrow"><div class="who"><b>${h(f.n)}</b><small>${f.como ? h(f.como) + ' · ' : ''}${passoTxt(f.passo)} · ${f.dia?'dia '+f.dia:'data estimada'}${f.ultimo ? ` · último em ${dBR(f.ultimo)}: ${R2(f.valorUltimo)}` : ''}</small>${f.o ? `<span class="ent-ultimo">${h(f.o)}</span>` : ''}</div><div class="val tn">${!f.fim && f.proximo ? dBR(f.proximo) : '—'}</div><span class="tag ${f.nivel}"><span class="dot"></span>${f.situacao}</span>${p&&!f.fim?`<button class="btn sm ghost" type="button" data-cx-fixo-dia="${h(f.n)}">${f.dia?'Editar dia':'Definir dia'}</button>`:''}${p ? `<button class="iconbtn" type="button" data-cx-fixo-rm="${h(f.n)}" title="Tirar ${h(f.n)} da lista" aria-label="Tirar ${h(f.n)} da lista">${X}</button>` : ''}</div>`;
-  return `<div class="card" style="margin-bottom:14px">
-    <div class="card-head"><div><h2>Contas fixas e próximos pagamentos</h2><p>O Radar estima a próxima data pelo último pagamento e pelo intervalo da conta. Defina o dia para usar o vencimento real. Avisos em destaque nos três dias anteriores, no dia e no dia seguinte. Confirme no extrato se o nome do favorecido mudar.</p></div><span class="spacer"></span>${p ? '<button class="btn sm" type="button" data-cx="fixo-novo">Acompanhar outra conta</button>' : ''}</div>
+  return `<div class="card" style="margin-bottom:14px" id="cxCardFixos" tabindex="-1">
+    <div class="card-head"><div><h2>Contas fixas</h2><p>A próxima data segue o dia cadastrado ou o intervalo desde o último pagamento. Os avisos aparecem de três dias antes até o dia seguinte. Se o nome do favorecido mudar, confira o extrato.</p></div><span class="spacer"></span>${p ? '<button class="btn sm" type="button" data-cx="fixo-novo">Acompanhar outra conta</button>' : ''}</div>
     ${lembretes}${F.length ? `<div class="cx-lista cx-fixos">${(E.todosFixos ? F : F.slice(0, 6)).map(linha).join('')}</div>${F.length > 6 ? `<button class="btn sm ghost cx-ver" type="button" data-cx="todos-fixos">${E.todosFixos ? 'Mostrar menos' : `Ver as outras ${F.length - 6}`}</button>` : ''}` : '<div class="empty">Nenhuma conta fixa na lista.</div>'}
   </div>`;
 }
@@ -579,7 +667,7 @@ function resultadoHtml(R){
   const p0 = idx.length ? idx[0] : 0, p1 = idx.length ? idx[idx.length - 1] : -1;
   const cols = []; for(let j = p0; j <= p1; j++) cols.push(j);
   const sel = Number(E.ctx.mes) ? Number(E.ctx.mes) - 1 : -1;
-  if(!cols.length) return `<div class="card" style="margin-bottom:14px"><div class="card-head"><div><h2>Resultado por mês</h2><p>Sem lançamentos em ${R.ano}. Troque o ano no alto da tela.</p></div></div></div>`;
+  if(!cols.length) return `<div class="card" id="cxCardRes" tabindex="-1" style="margin-bottom:14px"><div class="card-head"><div><h2>Resultado por mês</h2><p>Sem lançamentos em ${R.ano}. Troque o ano no alto da tela.</p></div></div></div>`;
   const cel = (v, j) => { const z = Math.abs(v) < 0.5; return `<td class="r tn${z ? ' cx-zero' : ''}${j === sel ? ' cx-sel' : ''}">${z ? '—' : NUM.format(v)}</td>`; };
   const corpo = R.linhas.map(l => `<tr class="${l.soma ? 'cx-soma' : ''}" ${l.soma ? '' : `data-cx-linha="${h(l.rot)}" title="Ver os lançamentos de ${h(l.rot)}"`}><td>${h(l.rot)}</td>${cols.map(j => cel(l.v[j], j)).join('')}<td class="r tn">${Math.abs(l.total) < 0.5 ? '—' : NUM.format(l.total)}</td></tr>`).join('');
   const conf = cols.map(j => [j, R.conferencia[j]]).filter(([, v]) => v != null);
@@ -587,23 +675,24 @@ function resultadoHtml(R){
   const txtConf = !conf.length ? 'Sem saldo do extrato para conferir os meses deste ano.'
     : ruins.length ? `O resultado não bate com o saldo do extrato em ${ruins.map(([j, v]) => `${MES3[j]} (${R2(v)})`).join(', ')}. Algum PDF do período pode ter ficado de fora.`
     : `Conferido: a variação de cada mês bate com o saldo do extrato (${MES3[conf[0][0]]} a ${MES3[conf[conf.length - 1][0]]}).`;
-  return `<div class="card" style="margin-bottom:14px">
+  return `<div class="card" id="cxCardRes" tabindex="-1" style="margin-bottom:14px">
     <div class="card-head"><div><h2>Resultado por mês · ${R.ano}</h2><p>O que entrou e saiu da conta em cada mês, em reais. Toque numa linha para ver os lançamentos dela.</p></div></div>
-    <div class="tscroll"><table class="cx-tab"><thead><tr><th>Linha</th>${cols.map(j => `<th class="r${j === sel ? ' cx-sel' : ''}">${MES3[j]}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>${corpo}</tbody></table></div>
+    ${operacaoHtml(R)}<div class="tscroll"><table class="cx-tab"><thead><tr><th>Linha</th>${cols.map(j => `<th class="r${j === sel ? ' cx-sel' : ''}">${MES3[j]}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>${corpo}</tbody></table></div>
     <p class="cx-conf ${ruins.length ? 'ruim' : ''}">${txtConf}${R.temBanco?' Meses com lançamentos via Open Finance aguardam o PDF para conferência de saldos.':''}</p>
   </div>`;
 }
 
 function filtrosHtml(){
   const semCat = E.tela.lancs.filter(x => x.categoria === 'A classificar' && x.data.startsWith(String(E.ctx.ano))).length;
-  return `<select data-cx="cat" aria-label="Categoria"><option value="">Todas as categorias</option>${CATEGORIAS.map(c => `<option value="${h(c[0])}" ${E.f.cat === c[0] ? 'selected' : ''}>${h(c[0])}</option>`).join('')}</select>
+  return `<select data-cx="mov-filtro" aria-label="Tipo de movimentação">${[['','Todos os movimentos'],['entrada','Entradas'],['saida','Saídas'],['fixos','Custos fixos']].map(([v,rot])=>`<option value="${v}"${E.f.movimento===v?' selected':''}>${rot}</option>`).join('')}</select>
+    <select data-cx="cat" aria-label="Categoria"><option value="">Todas as categorias</option>${CATEGORIAS.map(c => `<option value="${h(c[0])}" ${E.f.cat === c[0] ? 'selected' : ''}>${h(c[0])}</option>`).join('')}</select>
     <input type="search" data-cx="q" placeholder="Buscar nome ou valor" aria-label="Buscar" value="${h(E.f.q)}" style="min-width:180px;flex:1;max-width:320px">
     ${E.f.linha ? `<button class="chip active" type="button" data-cx="limpar-linha" title="Tirar o filtro">${h(E.f.linha)} ✕</button>` : ''}
     ${semCat ? `<button class="chip ${E.f.cat === 'A classificar' ? 'active' : ''}" type="button" data-cx="sem-cat">${plural(semCat, 'sem categoria', 'sem categoria')}</button>` : ''}`;
 }
 function lancHtml(ano, p){
   const mes = Number(E.ctx.mes);
-  return `<div class="card" style="margin-bottom:14px" id="cxCardLanc">
+  return `<div class="card" style="margin-bottom:14px" id="cxCardLanc" tabindex="-1">
     <div class="card-head"><div><h2>Lançamentos · ${mes ? MES3[mes - 1] + '/' + ano : ano}</h2><p>${p ? 'Toque na categoria para editar. No Open Finance, a mudança vale para a contraparte. O ajuste individual fica disponível após importar o PDF.' : 'Cada lançamento do extrato com a categoria usada no resultado.'}</p></div></div>
     <div class="filters" id="cxFiltros">${filtrosHtml()}</div>
     <div id="cxLista"></div>
@@ -613,7 +702,9 @@ function listaFiltrada(){
   const ano = E.ctx.ano, mes = Number(E.ctx.mes);
   const pre = mes ? `${ano}-${pad2(mes)}` : `${ano}-`;
   const q = norm(E.f.q), qd = E.f.q.replace(/\D/g, '');
-  return E.tela.lancs.filter(x => x.data.startsWith(pre) && (!E.f.cat || x.categoria === E.f.cat) && (!E.f.linha || x.linha === E.f.linha)
+  const fixas = new Set((E.tela.cfg.fixos||[]).filter(f=>!f.fim).map(f=>f.n));
+  const movimento = x => E.f.movimento==='fixos' ? x.direcao==='saida' && fixas.has(x.contraparte) : !E.f.movimento || x.direcao===E.f.movimento;
+  return E.tela.lancs.filter(x => movimento(x) && x.data.startsWith(pre) && (!E.f.cat || x.categoria === E.f.cat) && (!E.f.linha || x.linha === E.f.linha)
     && (!q || norm(`${x.contraparte} ${x.nome} ${x.texto} ${x.categoria} ${x.tipo}`).includes(q) || (qd.length >= 3 && Math.round(x.valor * 100).toString().includes(qd))))
     .sort((a, b) => b.data.localeCompare(a.data) || (b.ordem || 0) - (a.ordem || 0));
 }
@@ -623,7 +714,7 @@ function pintarLista(){
   const ent = lista.filter(x => x.direcao === 'entrada').reduce((a, x) => a + x.valor, 0);
   const sai = lista.filter(x => x.direcao === 'saida').reduce((a, x) => a + x.valor, 0);
   const linha = x => { const e = x.direcao === 'entrada';
-    return `<div class="cobrow"><div class="who"><b>${h(x.contraparte)}</b><small>${dBR(x.data)} · ${x.finance?'Open Finance':'PDF'} · ${h(x.tipo)}${x.obs && x.obs !== 'Sem regra' ? ' · ' + h(x.obs) : ''}</small></div><button class="tag ${x.categoria === 'A classificar' ? 'warn' : 'info'} cx-cat" type="button" data-cx-cat="${h(x.id)}" ${p && !(x.finance&&(x.fixa||!norm(x.nome))) ? `title="Trocar a categoria"` : 'disabled'}>${h(x.categoria)}${x.ajustado ? ' · só este' : ''}</button><div class="val tn ${e ? 'cx-ent' : ''}">${e ? '+' : '−'} ${R2(x.valor)}</div></div>`; };
+    return `<div class="cobrow"><div class="who"><b>${h(x.contraparte)}</b><small>${dBR(x.data)} · ${x.finance?'Open Finance':'PDF'} · ${h(x.tipo)}${x.obs && x.obs !== 'Sem regra' ? ' · ' + h(x.obs) : ''}</small></div><button class="tag ${x.categoria === 'A classificar' ? 'warn' : 'info'} cx-cat" type="button" data-cx-cat="${h(x.id)}" ${p && !(x.finance&&(x.fixa||!norm(x.nome))) ? `title="Trocar a categoria"` : 'disabled'}>${h(x.categoria)}${x.ajustado ? ' · só este' : ''}</button><div class="val tn ${e ? 'cx-ent' : 'cx-saida'}">${e ? '+' : '−'} ${R2(x.valor)}</div></div>`; };
   el.innerHTML = lista.length
     ? `<p class="cx-resumo">${plural(lista.length, 'lançamento', 'lançamentos')} · entradas ${R2(ent)} · saídas ${R2(sai)}</p><div class="cx-lista cx-lanc">${lista.slice(0, E.limite).map(linha).join('')}</div>${lista.length > E.limite ? `<button class="btn sm cx-mais" type="button" data-cx="mais">Mostrar mais ${Math.min(80, lista.length - E.limite)}</button>` : ''}`
     : '<div class="empty">Nenhum lançamento com esses filtros.</div>';
@@ -635,7 +726,7 @@ function importarHtml(primeiro){
   const texto = primeiro
     ? `As ${plural(E.M.regras.length, 'regra', 'regras')} de categoria e as ${plural(E.M.cfg.fixos ? E.M.cfg.fixos.length : 0, 'conta fixa', 'contas fixas')} já estão aqui. Falta o extrato: escolha o PDF da conta PJ do Nubank, de 01/01 até hoje. Antes de salvar, o Radar confere com os totais do próprio extrato.`
     : `No app do Nubank PJ, baixe o extrato em PDF${ult ? ` a partir de ${dBR(ult)}, o último dia que já está aqui` : ''}. Pode repetir dias: o que já está no Radar não entra de novo. Antes de salvar, o Radar confere com os totais do próprio extrato.`;
-  return `<div class="card" id="cxCardImp">
+  return `<div class="card" id="cxCardImp" tabindex="-1">
     <div class="card-head"><div><h2>${primeiro ? 'Comece pelo extrato' : 'Importar extrato do Nubank'}</h2><p>${texto}</p></div><span class="spacer"></span><label class="btn sm primary cx-arquivo">Escolher o PDF<input type="file" accept="application/pdf,.pdf" data-cx="arquivo" hidden></label></div>
     <div id="cxPrevia">${previaHtml()}</div>
     ${historicoHtml()}
@@ -670,7 +761,16 @@ function ligar(s){
   s.addEventListener('click', e => {
     const b = e.target.closest('[data-cx],[data-cx-linha],[data-cx-cat],[data-cx-fixo-rm],[data-cx-fixo-dia],[data-cx-desfazer]');
     if(!b || !s.contains(b)) return;
-    if(b.dataset.cxLinha){ E.f.linha = b.dataset.cxLinha; E.f.cat = ''; atualizarFiltros(); const c = document.getElementById('cxCardLanc'); if(c) c.scrollIntoView({behavior: 'smooth', block: 'start'}); return; }
+    const ir = id => {
+      const c=document.getElementById(id); if(!c || !s.contains(c)) return;
+      c.focus({preventScroll:true});
+      c.scrollIntoView({behavior:raiz.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});
+    };
+    if(b.dataset.cx==='ir'){ ir(b.dataset.cxAlvo); return; }
+    if(b.dataset.cx==='movimento' || b.dataset.cxLinha){
+      E.f={movimento:b.dataset.cxDir||'',linha:b.dataset.cxLinha||'',cat:'',q:''};
+      atualizarFiltros(); ir('cxCardLanc'); return;
+    }
     if(b.dataset.cxCat){ abrirCategoria(b.dataset.cxCat); return; }
     if(b.dataset.cxFixoDia){ editarDia(b.dataset.cxFixoDia); return; }
     if(b.dataset.cxFixoRm){ tirarFixo(b.dataset.cxFixoRm); return; }
@@ -682,7 +782,7 @@ function ligar(s){
     else if(a === 'caixinha') abrirCaixinha();
     else if(a === 'fixo-novo') abrirFixoNovo();
     else if(a === 'limpar-linha'){ E.f.linha = ''; atualizarFiltros(); }
-    else if(a === 'sem-cat'){ E.f.cat = E.f.cat === 'A classificar' ? '' : 'A classificar'; E.f.linha = ''; atualizarFiltros(); }
+    else if(a === 'sem-cat'){ E.f.cat = E.f.cat === 'A classificar' ? '' : 'A classificar'; E.f.linha = ''; E.f.movimento=''; atualizarFiltros(); }
     else if(a === 'mais'){ E.limite += 80; pintarLista(); }
     else if(a === 'todos-fixos'){ E.todosFixos = !E.todosFixos; pintar(); }
     else if(a === 'previa-cancelar'){ E.previa = null; pintarPrevia(); }
@@ -690,7 +790,8 @@ function ligar(s){
   });
   s.addEventListener('change', e => {
     const t = e.target; if(!t.dataset) return;
-    if(t.dataset.cx === 'cat'){ E.f.cat = t.value; E.f.linha = ''; atualizarFiltros(); }
+    if(t.dataset.cx === 'mov-filtro'){ E.f.movimento=t.value; E.limite=80; pintarLista(); }
+    else if(t.dataset.cx === 'cat'){ E.f.cat = t.value; E.f.linha = ''; atualizarFiltros(); }
     else if(t.dataset.cx === 'arquivo'){ const f = t.files && t.files[0]; t.value = ''; if(f) lerArquivo(f); }
   });
   let qT = null;

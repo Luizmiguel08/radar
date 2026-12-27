@@ -111,7 +111,7 @@ function guia(secrets){
     <li>Volte aqui, toque em <b>Verificar conexão</b> e depois em <b>Conectar Nubank PJ</b>. Escolha a conta da Fortal e confira as permissões no aplicativo do Nubank. Compartilhe apenas dados de conta e transações.</li></ol>
     <p>Só o dono inicia a conexão. Os sócios com acesso ao Caixa poderão consultar os dados. O Radar não inicia Pix, pagamentos ou transferências.</p></details>`;
 }
-function cartao({modelo,ate,banco,ano,mes,admin,secrets,ocupado}){
+function cartao({modelo,ate,banco,ano,mes,admin,secrets,ocupado,indicadores=true}){
   const r=resumo(modelo,ano,mes), estado=banco?.estado||'consultando', ativo=estado==='pronto';
   const badge=ativo?'Conectado':estado==='configurar'?'Configuração pendente':estado==='autorizar'?'Aguardando autorização':estado==='desconectado'?'Sem vínculo':estado==='consultando'||estado==='iniciando'?'Aguarde':'Consulta pendente';
   const botao=(acao,label,primaria=false)=>`<button type="button" class="btn sm ${primaria?'primary':''}" data-cx="of-${acao}" ${ocupado?'disabled':''}>${label}</button>`;
@@ -130,7 +130,7 @@ function cartao({modelo,ate,banco,ano,mes,admin,secrets,ocupado}){
     <div class="of-actions">${acao}${refresh}</div></div>
     ${config?guia(secrets):''}
     ${!ativo&&!modelo.lancs.length?'':`<div class="of-foot"><b>${esc(mesAno)} · ${r.n} ${r.n===1?'lançamento':'lançamentos'}</b><span>${r.banco?`${r.banco} via Open Finance · ${r.n-r.banco} via PDF`:ativo?'Sem lançamentos novos do banco neste período':'Somente extratos em PDF'}</span></div>
-    ${vars}
+    ${indicadores?vars:''}
     ${r.saidas?`<div class="of-line"><p class="of-sub">Outras saídas <b class="tn">${valor(r.outras)}</b> · Custos fixos identificados pelas contas acompanhadas abaixo.</p></div><details id="ofGrupos"><summary>Ver saídas por categoria</summary>${r.categorias.map(x=>barra(...x)).join('')}</details>`:''}
     <p class="of-sub">${ativo?(ate?'PDF até '+diaBR(ate)+'. Movimentos confirmados pelo banco após essa data.':'Somente movimentos confirmados pelo banco.')+' O Radar consulta a Pluggy a cada 30 minutos com o Caixa visível. A atualização depende do banco.':ate?'Extrato em PDF até '+diaBR(ate)+'. O resumo não inclui novas movimentações do banco.':'Nenhum extrato disponível.'}</p>`}
     </div>`;
