@@ -1,6 +1,6 @@
 // Radar de Comissões · service worker (app sem internet + avisos no celular)
-const V = 'radar-20261227-gestao-a297853b18dd';
-const SHELL = ["./", "./index.html", "./predios.js?v=54673f9a5e", "./regras.js?v=2db06f4389", "./open-finance.js?v=91b04002a3", "./radar-app.js?v=38f3c42087", "./caixa.js?v=16bc0a13ab", "./lucro.js?v=f7eaefbe2a", "./painel.js?v=c42a5f4371", "./inicio.js?v=083a6b225a", "./cronograma.js?v=2f9a6e87d2", "./planilha.js?v=dd33d7849e", "./receber.js?v=c720df62eb", "./lancar.js?v=0730dec300", "./fortal-executivo.js?v=d8ec63e5d8", "./fortal-executivo.css?v=0b1298e7a9", "./manifest.webmanifest", "./logo.png", "./icon-192.png", "./icon-512.png", "./badge-96.png", "./favicon-64.png", "./apple-touch-icon.png", "./vendor/chart.umd.js", "./vendor/jspdf.umd.min.js", "./vendor/jspdf.plugin.autotable.min.js", "./vendor/xlsx.full.min.js"];
+const V = 'radar-20261227-gestao-73d9c137eea9';
+const SHELL = ["./", "./index.html", "./predios.js?v=54673f9a5e", "./regras.js?v=2db06f4389", "./open-finance.js?v=91b04002a3", "./radar-app.js?v=38f3c42087", "./caixa.js?v=16bc0a13ab", "./lucro.js?v=f7eaefbe2a", "./painel.js?v=c42a5f4371", "./inicio.js?v=083a6b225a", "./cronograma.js?v=2f9a6e87d2", "./planilha.js?v=dd33d7849e", "./receber.js?v=53d13f91eb", "./lancar.js?v=0730dec300", "./fortal-executivo.js?v=f750628ada", "./fortal-executivo.css?v=86d1dcb765", "./manifest.webmanifest", "./logo.png", "./icon-192.png", "./icon-512.png", "./badge-96.png", "./favicon-64.png", "./apple-touch-icon.png", "./vendor/chart.umd.js", "./vendor/jspdf.umd.min.js", "./vendor/jspdf.plugin.autotable.min.js", "./vendor/xlsx.full.min.js"];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -26,7 +26,7 @@ self.addEventListener('fetch', e => {
         .catch(() => caches.match('./index.html').then(m => m || caches.match('./'))));
       return;
     }
-    if (rel.startsWith('vendor/') || /\.(png|js|webmanifest)$/.test(rel)) {
+    if (rel.startsWith('vendor/') || /\.(png|js|css|webmanifest)$/.test(rel)) {
       e.respondWith(caches.match(req).then(m => {
         const net = fetch(req).then(r => { if (r.ok) { const cp = r.clone(); caches.open(V).then(c => c.put(req, cp)); } return r; }).catch(() => m);
         return m || net;

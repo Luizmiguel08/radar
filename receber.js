@@ -1,8 +1,5 @@
-/* Radar de Comissões · Receber e cobrar, por cliente (25/12/2026), visual "Cidade acesa"
-   Três listas, uma pergunta em cada: quem pagou e a gente não recebeu, quem está com entrada ou parcela vencida e quem vence nos próximos
-   30 dias. Cada janela dos prédios é um cliente. Tocar no cliente abre a mensagem pronta (WhatsApp ou copiar) e a baixa.
-   No celular, uma lista por vez; no computador, as três lado a lado. Os números saem do motor das telas (RadarTelas.motor.schedule) e as
-   baixas usam RadarTelas.acoes, com as mesmas perguntas de sempre. A lista de todos os lançamentos continua no cronograma.js. */
+/* Cobranças por cliente e por repasse. O acesso pelo painel isola uma única ocorrência.
+   As listas gerais preservam as cobranças agrupadas por construtora. */
 (function(){
 'use strict';
 const C = window.RadarContas, P = window.RadarPredios, RG = window.RadarRegras;
@@ -87,7 +84,7 @@ function ultimaCobranca(x){
 // quem entra na mensagem: na cobrança da construtora, todos os clientes atrasados dela
 function daMensagem(x){
   const ys = x.varias || [x];
-  if(x.lista !== 'falta' || x.grupo !== 'atrasou') return ys;
+  if(E.filtro?.executivo || x.lista !== 'falta' || x.grupo !== 'atrasou') return ys;
   return R.falta.grupos[0].todos.flatMap(y => y.varias || [y]).filter(y => nz(y.s.construtora) === nz(x.s.construtora));
 }
 function estado(x, t, hoje){
@@ -191,17 +188,10 @@ const folha = document.createElement('style'); folha.textContent = CSS; document
 /* ---------- desenho ---------- */
 const E = {aba: 'falta', q: '', aberto: '', abre: {}, copiou: '', filtro: null};
 let R = null, ultimo = '';
-// um prédio por lista, uma janela por cliente: contorno vermelho atrasado, apagada no prazo
-function predio(a, alto){
-  const g = Object.fromEntries(R[a].grupos.map(x => [x.id, x.xs.length])), ruim = a === 'falta' ? g.atrasou : a === 'vencida' ? g.recente + g.velha : g.hoje, resto = R[a].n - ruim, total = R[a].n;
-  const cols = total > 60 ? 6 : 4, w = cols === 6 ? 8 : 12.5, gx = cols === 6 ? 3.2 : 5, pad = 7; let h = 9.6, gy = 5; const and = Math.max(1, Math.ceil(total / cols)), cheia = and * (h + gy) - gy + 2 * pad;
-  if(cheia > alto){ const f = (alto - 2 * pad) / (cheia - 2 * pad); h *= f; gy *= f; }
-  const r = P.predio({x: 0, yb: alto, cols, grupos: [[a === 'avencer' ? 'ouro' : 'atraso', ruim], ['apagada', resto]], w, h, gx, gy, pad});
-  return `<svg width="${r.larg}" height="${alto}" viewBox="0 0 ${r.larg} ${alto}" aria-hidden="true">${r.svg}</svg>`;
-}
 function frase(a){
   const g = Object.fromEntries(R[a].grupos.map(x => [x.id, x]));
-  if(a === 'falta') return !R[a].n ? 'Tudo o que os clientes pagaram já chegou.' : `O cliente pagou e a comissão não chegou.${g.atrasou.com ? ` <span class="al">${R0(g.atrasou.com)} ${g.atrasou.xs.length === 1 ? 'passou' : 'passaram'} do prazo.</span>` : ''}`;
+  
+  if(a === 'falta') return !R[a].n ? (R[a].grupos.some(g=>g.xs.length)?'Há recebimentos futuros ou ligados a financiamento.':'Nenhum recebimento nesta seleção.') : `O cliente pagou e a comissão não chegou.${g.atrasou.com ? ` <span class="al">${R0(g.atrasou.com)} ${g.atrasou.xs.length === 1 ? 'passou' : 'passaram'} do prazo.</span>` : ''}`;
   if(a === 'vencida') return !R[a].n ? 'Nenhum cliente atrasado.' : `Comissão parada porque o cliente atrasou.${g.velha.com ? ` <span class="al">${R0(g.velha.com)} há mais de 30 dias.</span>` : ''}`;
   return !R[a].n ? 'Nada vence nos próximos 30 dias.' : `Comissão dos clientes que vencem até ${dm(R.fim)}, se pagarem em dia.`;
 }
@@ -216,7 +206,7 @@ function linha(x, t){
 const comPlanilha = () => !!(window.RadarPlanilha && RadarPlanilha.abrir && RadarPlanilha.pode());
 const podeAgir = t => !!(t.acoes && t.acoes.pode && t.acoes.pode());
 function baixa(x, p, rot){ return x.lista === 'falta' ? `<button type="button" class="ouro" data-faz="recebido" data-id="${esc(x.s.id)}" data-idx="${p.idx}">${rot || 'Recebi'}</button>` : `<button type="button" class="ouro" data-faz="${x.tipo === 'entrada' ? 'entradaPaga' : 'clientePagou'}" data-id="${esc(x.s.id)}" data-idx="${p.idx}">${rot || 'Cliente pagou'}</button>`; }
-function aberta(x, t){
+function aberta(x, t, emFicha=false){
   const ys = x.varias || [x], pode = podeAgir(t), msg = mensagem(x, t), p = x.ps[0], um = ys.length === 1 && (x.tipo === 'entrada' || x.ps.length === 1), semCrono = x.grupo === 'cronograma', cobra = x.lista === 'vencida' || x.grupo === 'atrasou', k = esc(x.k);
   const valorCli = x.tipo === 'entrada' ? S(ys, y => Number(y.s.entrada) || 0) : S(ys, y => S(y.ps, q => Number(q.valorCliente) || 0)), juntos = daMensagem(x).length;
   const conta = [`Comissão de <b>${R2(x.com)}</b>${x.emp < x.com - 0.005 ? `, <b>${R2(x.emp)}</b> da Fortal` : ', toda da Fortal'}.`,
@@ -230,13 +220,31 @@ function aberta(x, t){
     pode && um && x.lista === 'vencida' && !p.boleto ? `<button type="button" data-faz="novaData" data-id="${esc(x.s.id)}" data-idx="${p.idx}">Nova data</button>` : '',
     pode && cobra ? `<button type="button" data-faz="cobrado" data-k="${k}">Já cobrei</button>` : '', ys.length === 1 ? `<button type="button" data-venda="${esc(x.s.id)}:${p.idx}">Abrir a venda</button>` : '',
     x.lista === 'falta' && !FECHADOS.includes(x.grupo) && comPlanilha() ? `<button type="button" data-plan="${esc(RadarPlanilha.grupo(t.config(), x.s.construtora))}">Fechamento</button>` : ''].join('');
-  return `<div class="rb-ab"><p class="conta">${conta}</p>${msg ? `<p class="rb-msg">${esc(msg)}</p>` : ''}${cada}<div class="rb-bts">${bts}</div></div>`;
+  return `<div class="rb-ab">${emFicha?'':`<p class="conta">${conta}</p>`}${msg ? `<p class="rb-msg">${esc(msg)}</p>` : ''}${cada}<div class="rb-bts">${bts}</div></div>`;
 }
 function coluna(a, t){
   const D = R[a], gs = D.grupos.filter(g => g.xs.length);
   return `<section class="rb-col" data-lista="${a}" data-n="${D.n}" data-com="${D.com.toFixed(2)}"><div class="rb-cab"><h2>${ABAS.find(x => x[0] === a)[1]}${D.n ? `<span class="t3">, ${pl(D.n, 'cliente', 'clientes')}</span>` : ''}</h2><span class="v">${rm(D.com)}</span><small class="t2">Comissão bruta · Fortal: ${R2(D.emp)}</small>${CEL.matches && comPlanilha() ? '<button type="button" class="rb-bt" data-plan="">Planilhas</button>' : ''}<p>${frase(a)}</p></div>`
     + (gs.length ? gs.map(g => { const fecha = FECHADOS.includes(g.id), on = !fecha || !!E.abre[g.id], tit = `<h3>${g.rot}</h3><span>${pl(g.xs.length, 'cliente', 'clientes')}, ${R0(g.com)}</span>`;
       return `<div class="rb-g" data-g="${g.id}">${fecha ? `<button type="button" data-fecha="${g.id}" aria-expanded="${on}">${tit}</button>` : tit}</div>${on ? `<ul>${g.xs.map(x => linha(x, t)).join('')}</ul>` : ''}`; }).join('') : `<p class="rb-vazio">${E.q ? 'Ninguém com esse nome nesta lista.' : a === 'falta' ? 'Nada a receber agora.' : a === 'vencida' ? 'Nenhum cliente atrasado.' : 'Nada a vencer.'}</p>`) + '</section>';
+}
+function ficha(t){
+  const x=R[E.aba].grupos.flatMap(g=>g.xs)[0];
+  const navegar=`<div class="rcm-filter"><button type="button" data-queue>‹ Voltar à fila</button><button type="button" data-limpar>Ver todas as cobranças</button></div>`;
+  if(!x)return navegar+'<p class="rb-vazio" role="status">Esta ocorrência saiu da seleção. Volte à fila para ver as pendências atuais.</p>';
+  const s=x.s, projeto=[bonito(s.construtora),nz(s.empreendimento)!==nz(s.construtora)?s.empreendimento:'',s.unidade?'Un. '+unidade(s.unidade,s.construtora):''].filter(Boolean).join(' · ');
+  const aguardando=x.lista==='falta',emAtraso=x.lista==='vencida'||x.grupo==='atrasou';
+  const rotulo=aguardando?({atrasou:'Repasse em atraso',cronograma:'Cronograma a definir',financ:'Financiamento',prazo:'Repasse no prazo',depois:'Repasse futuro'}[x.grupo]||'Repasse'):(x.tipo==='entrada'?'Entrada':'Parcela')+(emAtraso?' vencida':' a vencer');
+  const vl=x.tipo==='entrada'?Number(s.entrada):x.ps.every(p=>Number(p.valorCliente)>0)?S(x.ps,p=>Number(p.valorCliente)):0;
+  const dado=(titulo,valor)=>`<div><dt>${titulo}</dt><dd>${esc(valor)}</dd></div>`;
+  const etapa=aguardando?dado('Repasse previsto',x.ref?dmy(x.ref):'Sem data'):dado(x.lista==='vencida'?'Valor vencido do cliente':'Valor do cliente',vl>0?R2(vl):'A conferir');
+  return navegar+`<article class="rb-ficha" data-cli="${esc(x.k)}">
+      <header><span class="${emAtraso?'al':'ou'}">${rotulo}</span><h1>${esc(bonito(s.cliente)||'Cliente sem nome')}</h1>
+      <p>${esc(projeto||'Sem empreendimento')} · Corretor ${esc(bonito(s.corretor)||'não informado')}</p></header>
+      <dl>${etapa}${dado('Comissão bruta',R2(x.com))}${dado('Parte da Fortal',R2(x.emp))}</dl>
+      <div class="rb-etapa">${estado(x,t,R.hoje)}</div>
+      ${aberta(x,t,true)}
+    </article>`;
 }
 function pintar(){
   const t = telas(), el = $('raReceber'); if(!t || !el) return;
@@ -246,8 +254,8 @@ function pintar(){
   const filtrado=!!E.filtro;
   const titFiltro=filtrado ? (E.filtro.builder || (E.filtro.kind==='atraso'?'Construtora em atraso':E.filtro.kind==='entrada'?'Entrada vencida':E.filtro.kind==='parcela'?'Parcela vencida':E.filtro.kind==='semdata'?'Sem cronograma':'Pagamento / comissão')) : '';
   const header = `<div class="rb-ceu"><div class="rb-topo"><h1>Cobranças e comissões</h1>${cel?`<button type="button" class="rb-sino" data-ir="alerts" aria-label="${pl(nAv, 'aviso', 'avisos')}">${P.icone('avisos', 22)}${nAv?`<b>${nAv}</b>`: ''}</button>`: ''}${!cel?busca:''}${!cel&&comPlanilha()?'<button type="button" class="rb-bt" data-plan="">Planilhas</button>':''}</div><div class="rb-cols" role="group" aria-label="Listas de cobrança">${ABAS.map(([a,rot])=>`<button type="button" class="rb-aba rcm" data-aba="${a}" aria-pressed="${E.aba===a}"><b>${R[a].n}</b><span>${rot}</span><span>${rm(R[a].com)}</span></button>`).join('')}</div></div>`;
-  const tag = filtrado ? `<div class="rcm-filter"><span>Filtro do painel: <b>${esc(titFiltro)}</b></span><button type="button" data-limpar>Ver todas</button></div>`:'';
-  const html = header + tag + `<div class="rb-corpo rcm-one">${cel?busca:''}${coluna(E.aba,t)}</div>` + fim;
+  const tag = filtrado ? `<div class="rcm-filter"><span><b>${esc(titFiltro)}</b></span><button type="button" data-limpar>Ver todas</button></div>`:'';
+  const html = E.filtro?.executivo ? ficha(t) : header + tag + `<div class="rb-corpo rcm-one">${cel?busca:''}${coluna(E.aba,t)}</div>` + fim;
   if(html === ultimo && el.firstChild) return;
   const a = document.activeElement; let foco = '', pos = null;
   if(a && el.contains(a)){ const at = ['data-busca', 'data-abre', 'data-aba', 'data-copia', 'data-fecha', 'data-ir', 'data-venda', 'data-crono', 'data-plan'].find(k => a.hasAttribute(k)); if(at){ foco = `[${at}="${String(a.getAttribute(at)).replace(/["\\]/g, '\\$&')}"]`; if(at === 'data-busca') pos = a.selectionStart; } }
@@ -269,6 +277,7 @@ const acha = k => { for(const [a] of ABAS) for(const g of R[a].grupos) for(const
 function ligar(el){
   el.addEventListener('click', e => {
     const q = s => e.target.closest(s), t = telas(); let b; if(!t) return;
+    if(q('[data-queue]')){ E.filtro=null; E.aberto=''; E.q=''; t.ir('overview'); return; }
     if((b = q('[data-limpar]'))){ E.filtro=null; E.aberto=''; E.q=''; pintar(); return; }
     if((b = q('[data-aba]'))){ E.aba = b.dataset.aba; E.filtro=null; E.aberto = ''; pintar(); return; }
     if((b = q('[data-abre]'))){ E.aberto = E.aberto === b.dataset.abre ? '' : b.dataset.abre; E.copiou = ''; pintar(); mostrarAberta(el); return; }
@@ -290,6 +299,7 @@ window.RadarReceber = {
   // abre a tela já numa lista ('falta', 'vencida' ou 'avencer'), com a busca preenchida se vier um nome
   abrir(aba, q, filtro){ if(ABAS.some(a => a[0] === aba)) E.aba = aba; E.q = q || ''; E.filtro=filtro||null; E.aberto = filtro&&filtro.selected||''; if(filtro&&filtro.grupo)E.abre[filtro.grupo]=true; const t = telas(); if(t && t.ir) t.ir('receber'); },
   fila(t){ return juntar(t); },
+  limparSelecao(){ if(E.filtro?.executivo){ E.filtro=null; E.aberto=''; E.q=''; } },
   // quantas vendas pedem cobrança agora (o número do menu)
   pedem(){ const c = this.contas(); return c ? c.falta.grupos[0].xs.length + c.vencida.n : 0; },
   // os números das três listas, para o menu e para os testes
