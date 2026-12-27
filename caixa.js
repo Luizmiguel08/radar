@@ -323,15 +323,21 @@ function contasFixas(lancs, fixos, hoje, ultimoDia){
     const total = pagos.reduce((a, x) => a + x.valor, 0);
     const valorUltimo = ultimo ? pagos.filter(x => x.data === ultimo).reduce((a, x) => a + x.valor, 0) : 0;
     const passo = Number(f.passo) || 1;
-    const proximo = ultimo ? addMeses(ultimo, passo) : null;
+    const dia=Number.isInteger(Number(f.dia)) && f.dia>=1 && f.dia<=31 ? Number(f.dia) : null;
+    const dataAlvo=n=>ultimo ? addMeses(dia?ultimo.slice(0,8)+pad2(dia):ultimo,n*passo) : null;
+    const proximo = dataAlvo(1);
+    const faltam=proximo ? diasEntre(hoje,proximo) : null;
     let situacao, nivel;
     if(f.fim){ situacao = 'Encerrada'; nivel = 'neutral'; }
     else if(!ultimo){ situacao = 'Ainda sem pagamento'; nivel = 'info'; }
-    else if(proximo < hoje && ultimoDia && diasEntre(proximo, ultimoDia) >= FOLGA_FIXOS){ situacao = 'Venceu e não apareceu'; nivel = 'crit'; }
+    else if(proximo < hoje && ultimoDia && diasEntre(proximo, ultimoDia) >= FOLGA_FIXOS){ situacao = 'Conferir no extrato'; nivel = 'crit'; }
     else if(proximo < hoje){ situacao = 'Aguardando extrato'; nivel = 'info'; }
-    else if(diasEntre(hoje, proximo) <= 7){ situacao = 'Vence em até 7 dias'; nivel = 'warn'; }
+    else if(faltam<=7){
+      situacao=(dia?'Vence':'Previsto')+' '+(faltam===0?'hoje':faltam===1?'amanhã':'em '+faltam+' dias');
+      nivel='warn';
+    }
     else { situacao = 'No prazo'; nivel = 'ok'; }
-    return {n: f.n, como: f.como || '', passo, o: f.o || '', fim: !!f.fim, pagamentos: pagos.length, total, media: pagos.length ? total / pagos.length : 0, ultimo, valorUltimo, proximo, seguinte: ultimo ? addMeses(ultimo, 2 * passo) : null, situacao, nivel};
+    return {n: f.n, como: f.como || '', passo, o: f.o || '', fim: !!f.fim, pagamentos: pagos.length, total, media: pagos.length ? total / pagos.length : 0, ultimo, valorUltimo, proximo, seguinte:dataAlvo(2), dia, faltam, situacao, nivel};
   }).sort((a, b) => (a.fim - b.fim) || String(a.proximo || '9').localeCompare(String(b.proximo || '9')));
 }
 
@@ -441,11 +447,12 @@ const fimMesAnterior = iso => { const [a, m] = iso.split('-').map(Number); const
 /* Chamado pelo Radar a cada render() com a tela Caixa aberta. */
 function abrir(ctx){
   E.ctx = ctx;
-  if(!document.getElementById('cx-estilo')){ const st = document.createElement('style'); st.id = 'cx-estilo'; st.textContent = CSS; document.head.appendChild(st); }
+  if(!document.getElementById('cx-estilo')){ const st = document.createElement('style'); st.id = 'cx-estilo'; st.textContent = CSS + (raiz.RadarOpenFinance?.css || ""); document.head.appendChild(st); }
   const s = secao(); if(!s) return;
   if(!E.fonte) E.fonte = ctx.fonte || (ctx.local ? fonteDemo() : null);
   if(!E.fonte){ s.innerHTML = '<div class="card"><div class="empty">O caixa é só para os sócios.</div></div>'; return; }
   ligar(s);
+  if(E.M && E.dados && podeConsultar() && desatualizado()) consultarBanco();
   if(!E.dados && !E.carregando && !E.erro) carregar();
   if(E.M && E.pintado === chaveAtual() && s.firstElementChild) return;
   pintar();
@@ -460,18 +467,79 @@ async function carregar(){
 }
 async function recarregar(){ E.dados = null; await carregar(); }
 
+// Mantém a consulta bancária em memória e separada do histórico de PDFs e das previsões.
+const OF=raiz.RadarOpenFinance;
+const podeConsultar=()=>!!(OF && E.fonte?.banco && !E.ctx?.local);
+const emTela=()=>!!secao()?.classList.contains('active')&&!document.hidden;
+const desatualizado=()=> !E.ultimaConsulta || Date.now()-E.ultimaConsulta>=30*60*1000;
+let consultaId=0;
+function encerrarBanco(){
+  consultaId++;
+  E.banco=E.tela=E.dados=E.M=E.fonte=E.pintado=null;
+  E.ultimaConsulta=0; E.consultando=false; E.previa=null;
+  const s=secao(); if(s)s.replaceChildren();
+}
+async function consultarBanco(acao='consultar'){
+  if(!podeConsultar()||E.consultando||!emTela()||E.ocupado||!E.dados||E.erro)return;
+  if(acao!=='consultar'&&!pode())return;
+  const id=++consultaId, fonte=E.fonte;
+  E.consultando=true;
+  if(acao!=='consultar')E.banco={estado:'iniciando'};
+  if(!E.banco)E.banco={estado:'consultando'};
+  E.ultimaConsulta=Date.now();
+  pintar();
+  try{
+    let r=acao==='consultar'?await fonte.banco('consultar'):await OF.autorizar(fonte,acao);
+    if(id!==consultaId)return;
+    if(r?.estado==='vinculado')r=await fonte.banco('consultar');
+    if(id!==consultaId)return;
+    E.banco=r?.estado?r:{estado:'indisponivel'};
+  }catch{
+    if(id===consultaId)E.banco={estado:acao==='consultar'?'indisponivel':'falha'};
+  }finally{
+    if(id===consultaId){
+      E.consultando=false; E.versao++;
+      if(E.dados && secao()?.classList.contains('active'))pintar();
+    }
+  }
+}
+function atualizarSeVisivel(){
+  if(emTela() && podeConsultar() && desatualizado() && !E.previa && !document.getElementById('cxBg')) consultarBanco();
+}
+raiz.setInterval(atualizarSeVisivel,60000);
+document.addEventListener('visibilitychange',atualizarSeVisivel);
+raiz.addEventListener('pagehide',()=>{ if(podeConsultar())encerrarBanco(); });
+raiz.addEventListener('pageshow',ev=>{ if(ev.persisted && secao()?.classList.contains('active'))location.reload(); });
 function pintar(){
   const s = secao(); if(!s) return;
   if(E.erro){ s.innerHTML = `<div class="card"><div class="empty">Não foi possível abrir o caixa: ${h(E.erro)}<div style="margin-top:10px"><button class="btn sm" type="button" data-cx="recarregar">Tentar de novo</button></div></div></div>`; E.pintado = null; return; }
   if(!E.M){ s.innerHTML = '<div class="card"><div class="empty">Carregando o caixa…</div></div>'; E.pintado = null; return; }
   const ano = Number(E.ctx.ano) || Number(E.ctx.hoje.slice(0, 4));
   const p = pode();
-  if(!E.M.lancs.length){
-    s.innerHTML = p ? importarHtml(true) : '<div class="card"><div class="empty">O caixa ainda não tem extrato. Quem entra com o código de dono importa o PDF do Nubank.</div></div>';
+  if(!E.dados)return;
+  const aberto=['ofGuia','ofGrupos'].filter(id=>document.getElementById(id)?.open);
+  let painel='';
+  E.tela=E.M;
+  if(podeConsultar()){
+    if(!E.banco && !E.consultando && emTela() && !E.ocupado){ consultarBanco();return; }
+    let conjunto;
+    const hoje=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
+    try{ conjunto=OF.combinar(E.dados,E.M,E.banco,hoje,Nucleo); }
+    catch{ E.banco={estado:'parcial'}; conjunto={modelo:E.M,ate:E.M.ultimoDia}; }
+    E.tela=conjunto.modelo;
+    painel=OF.cartao({...conjunto,banco:E.banco,ano,mes:Number(E.ctx.mes),admin:p,secrets:p?E.fonte.segredos():'',ocupado:E.consultando});
+  }
+  if(!E.tela.lancs.length){
+    s.innerHTML = painel + (p ? importarHtml(true) : '<div class="card"><div class="empty">Nenhum lançamento disponível no Caixa.</div></div>');
+    aberto.forEach(id=>{const d=document.getElementById(id);if(d)d.open=true;});
     E.pintado = chaveAtual(); return;
   }
-  const R = resultado(E.M.lancs, ano, E.M.saldos, E.M.cfg.inicio);
-  s.innerHTML = kpisHtml(R, ano, p) + fixosHtml(p) + resultadoHtml(R) + lancHtml(ano, p) + (p ? importarHtml() : '');
+  const R = resultado(E.tela.lancs, ano, E.M.saldos, E.M.cfg.inicio);
+  const provisao=new Set(E.tela.lancs.filter(x=>x.finance).map(x=>x.data.slice(0,7)));
+  R.meses.forEach((m,i)=>{if(provisao.has(m))R.conferencia[i]=null;});
+  R.temBanco=R.meses.some(m=>provisao.has(m));
+  s.innerHTML = painel + kpisHtml(R, ano, p) + fixosHtml(p) + resultadoHtml(R) + lancHtml(ano, p) + (p ? importarHtml() : '');
+  aberto.forEach(id=>{const d=document.getElementById(id);if(d)d.open=true;});
   pintarLista();
   E.pintado = chaveAtual();
 }
@@ -482,25 +550,27 @@ function kpisHtml(R, ano, p){
   const M = E.M, cx = M.caixinha;
   const res = L('Resultado operacional'), rec = L('Receita de intermediação'), soc = -L('Sócios (retiradas menos aportes)');
   const disp = (M.saldoConta || 0) + (cx ? cx.estimada : 0);
-  const venc = M.fixos.filter(f => f.nivel === 'crit');
+  const venc = E.tela.fixos.filter(f => f.nivel === 'crit');
   // o caixa da Fortal é a caixinha mais a conta; o previsto para o fim do mês seguinte vem da mesma previsão da Visão geral
   const P = cx && M.saldoConta != null ? projecao(M, instDoRadar(), E.ctx.hoje) : null;
   const prev = P && P.meses ? ` Previsto para o fim de ${MES3[+P.meses[1].mes.slice(5, 7) - 1]}/${P.meses[1].mes.slice(2, 4)}: ${R0(P.meses[1].termina)}.` : '';
   return `<div class="kpis">
-    <div class="kpi"><div class="label">Caixa da empresa</div><div class="kpi-value tn">${M.saldoConta == null ? '—' : R0(disp)}</div><div class="delta">${M.saldoConta == null ? 'Importe um extrato para ver o saldo.' : cx ? `Caixinha ${R0(cx.estimada)} e conta ${R2(M.saldoConta)}, em ${dBR(M.ultimoDia)}${cx.data < M.ultimoDia ? ` (caixinha estimada a partir de ${dBR(cx.data)})` : ''}.${prev}` : `Conta ${R2(M.saldoConta)} em ${dBR(M.ultimoDia)} · caixinha não informada`}</div>${p ? '<button class="btn sm ghost cx-kbtn" type="button" data-cx="caixinha">Atualizar a caixinha</button>' : ''}</div>
+    <div class="kpi"><div class="label">Caixa da empresa · PDF</div><div class="kpi-value tn">${M.saldoConta == null ? '—' : R0(disp)}</div><div class="delta">${M.saldoConta == null ? 'Importe um extrato para ver o saldo.' : cx ? `Caixinha ${R0(cx.estimada)} e conta ${R2(M.saldoConta)}, em ${dBR(M.ultimoDia)}${cx.data < M.ultimoDia ? ` (caixinha estimada a partir de ${dBR(cx.data)})` : ''}.${prev}` : `Conta ${R2(M.saldoConta)} em ${dBR(M.ultimoDia)} · caixinha não informada`}</div>${p ? '<button class="btn sm ghost cx-kbtn" type="button" data-cx="caixinha">Atualizar a caixinha</button>' : ''}</div>
     <div class="kpi"><div class="label">Resultado operacional ${ano}</div><div class="kpi-value tn">${R0(res)}</div><div class="delta">Receita de intermediação ${R0(rec)}${rec > 0 ? ` · margem de ${(res / rec * 100).toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1})}%` : ''}</div></div>
     <div class="kpi"><div class="label">Retiradas dos sócios ${ano}</div><div class="kpi-value tn">${R0(soc)}</div><div class="delta">${res > 0 ? `${Math.round(soc / res * 100)}% do resultado operacional` : 'Retiradas menos aportes'}</div></div>
-    <div class="kpi ${venc.length ? 'crit' : ''}"><div class="label">Contas que não apareceram</div><div class="kpi-value tn" style="${venc.length ? 'color:var(--crit)' : ''}">${venc.length}</div><div class="delta">${venc.length ? h(venc.slice(0, 3).map(f => f.n).join(', ')) + (venc.length > 3 ? '…' : '') : 'As contas fixas estão em dia.'}</div></div>
+    <div class="kpi ${venc.length ? 'crit' : ''}"><div class="label">Contas que não apareceram</div><div class="kpi-value tn" style="${venc.length ? 'color:var(--crit)' : ''}">${venc.length}</div><div class="delta">${venc.length ? h(venc.slice(0, 3).map(f => f.n).join(', ')) + (venc.length > 3 ? '…' : '') : 'Nenhuma ausência de pagamento detectada no período coberto.'}</div></div>
   </div>`;
 }
 
 function fixosHtml(p){
-  const F = E.M.fixos;
+  const F = E.tela.fixos;
+  const avisos=F.filter(f=>!f.fim && f.proximo && (f.faltam===-1 || f.faltam>=0&&f.faltam<=3));
+  const lembretes=avisos.length?`<div class="cx-prev" role="status"><b>Para conferir hoje</b>${avisos.map(f=>`<span>${h(f.n)} · ${dBR(f.proximo)} · ${f.faltam===-1?'Confira o movimento de ontem':h(f.situacao)}</span>`).join('')}<small>Confira o extrato antes de pagar. A identificação usa o nome da contraparte.</small></div>`:'';
   const passoTxt = n => n === 1 ? 'todo mês' : n === 12 ? 'uma vez por ano' : `a cada ${n} meses`;
-  const linha = f => `<div class="cobrow"><div class="who"><b>${h(f.n)}</b><small>${f.como ? h(f.como) + ' · ' : ''}${passoTxt(f.passo)}${f.ultimo ? ` · último em ${dBR(f.ultimo)}: ${R2(f.valorUltimo)}` : ''}</small>${f.o ? `<span class="ent-ultimo">${h(f.o)}</span>` : ''}</div><div class="val tn">${!f.fim && f.proximo ? dBR(f.proximo) : '—'}</div><span class="tag ${f.nivel}"><span class="dot"></span>${f.situacao}</span>${p ? `<button class="iconbtn" type="button" data-cx-fixo-rm="${h(f.n)}" title="Tirar ${h(f.n)} da lista" aria-label="Tirar ${h(f.n)} da lista">${X}</button>` : ''}</div>`;
+  const linha = f => `<div class="cobrow"><div class="who"><b>${h(f.n)}</b><small>${f.como ? h(f.como) + ' · ' : ''}${passoTxt(f.passo)} · ${f.dia?'dia '+f.dia:'data estimada'}${f.ultimo ? ` · último em ${dBR(f.ultimo)}: ${R2(f.valorUltimo)}` : ''}</small>${f.o ? `<span class="ent-ultimo">${h(f.o)}</span>` : ''}</div><div class="val tn">${!f.fim && f.proximo ? dBR(f.proximo) : '—'}</div><span class="tag ${f.nivel}"><span class="dot"></span>${f.situacao}</span>${p&&!f.fim?`<button class="btn sm ghost" type="button" data-cx-fixo-dia="${h(f.n)}">${f.dia?'Editar dia':'Definir dia'}</button>`:''}${p ? `<button class="iconbtn" type="button" data-cx-fixo-rm="${h(f.n)}" title="Tirar ${h(f.n)} da lista" aria-label="Tirar ${h(f.n)} da lista">${X}</button>` : ''}</div>`;
   return `<div class="card" style="margin-bottom:14px">
-    <div class="card-head"><div><h2>Contas fixas e próximos pagamentos</h2><p>Próximo = último pagamento no extrato mais o intervalo da conta. Se o extrato já chegou a uma semana depois dessa data e o pagamento não está nele, fica em vermelho.${E.M.ultimoDia ? ` O extrato no Radar vai até ${dBR(E.M.ultimoDia)}.` : ''}</p></div><span class="spacer"></span>${p ? '<button class="btn sm" type="button" data-cx="fixo-novo">Acompanhar outra conta</button>' : ''}</div>
-    ${F.length ? `<div class="cx-lista cx-fixos">${(E.todosFixos ? F : F.slice(0, 6)).map(linha).join('')}</div>${F.length > 6 ? `<button class="btn sm ghost cx-ver" type="button" data-cx="todos-fixos">${E.todosFixos ? 'Mostrar menos' : `Ver as outras ${F.length - 6}`}</button>` : ''}` : '<div class="empty">Nenhuma conta fixa na lista.</div>'}
+    <div class="card-head"><div><h2>Contas fixas e próximos pagamentos</h2><p>O Radar estima a próxima data pelo último pagamento e pelo intervalo da conta. Defina o dia para usar o vencimento real. Avisos em destaque nos três dias anteriores, no dia e no dia seguinte. Confirme no extrato se o nome do favorecido mudar.</p></div><span class="spacer"></span>${p ? '<button class="btn sm" type="button" data-cx="fixo-novo">Acompanhar outra conta</button>' : ''}</div>
+    ${lembretes}${F.length ? `<div class="cx-lista cx-fixos">${(E.todosFixos ? F : F.slice(0, 6)).map(linha).join('')}</div>${F.length > 6 ? `<button class="btn sm ghost cx-ver" type="button" data-cx="todos-fixos">${E.todosFixos ? 'Mostrar menos' : `Ver as outras ${F.length - 6}`}</button>` : ''}` : '<div class="empty">Nenhuma conta fixa na lista.</div>'}
   </div>`;
 }
 
@@ -520,12 +590,12 @@ function resultadoHtml(R){
   return `<div class="card" style="margin-bottom:14px">
     <div class="card-head"><div><h2>Resultado por mês · ${R.ano}</h2><p>O que entrou e saiu da conta em cada mês, em reais. Toque numa linha para ver os lançamentos dela.</p></div></div>
     <div class="tscroll"><table class="cx-tab"><thead><tr><th>Linha</th>${cols.map(j => `<th class="r${j === sel ? ' cx-sel' : ''}">${MES3[j]}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>${corpo}</tbody></table></div>
-    <p class="cx-conf ${ruins.length ? 'ruim' : ''}">${txtConf}</p>
+    <p class="cx-conf ${ruins.length ? 'ruim' : ''}">${txtConf}${R.temBanco?' Meses com lançamentos via Open Finance aguardam o PDF para conferência de saldos.':''}</p>
   </div>`;
 }
 
 function filtrosHtml(){
-  const semCat = E.M.lancs.filter(x => x.categoria === 'A classificar' && x.data.startsWith(String(E.ctx.ano))).length;
+  const semCat = E.tela.lancs.filter(x => x.categoria === 'A classificar' && x.data.startsWith(String(E.ctx.ano))).length;
   return `<select data-cx="cat" aria-label="Categoria"><option value="">Todas as categorias</option>${CATEGORIAS.map(c => `<option value="${h(c[0])}" ${E.f.cat === c[0] ? 'selected' : ''}>${h(c[0])}</option>`).join('')}</select>
     <input type="search" data-cx="q" placeholder="Buscar nome ou valor" aria-label="Buscar" value="${h(E.f.q)}" style="min-width:180px;flex:1;max-width:320px">
     ${E.f.linha ? `<button class="chip active" type="button" data-cx="limpar-linha" title="Tirar o filtro">${h(E.f.linha)} ✕</button>` : ''}
@@ -534,7 +604,7 @@ function filtrosHtml(){
 function lancHtml(ano, p){
   const mes = Number(E.ctx.mes);
   return `<div class="card" style="margin-bottom:14px" id="cxCardLanc">
-    <div class="card-head"><div><h2>Lançamentos · ${mes ? MES3[mes - 1] + '/' + ano : ano}</h2><p>${p ? 'Toque na categoria para trocar. Dá para trocar só aquele lançamento ou todos da mesma pessoa ou empresa.' : 'Cada lançamento do extrato com a categoria usada no resultado.'}</p></div></div>
+    <div class="card-head"><div><h2>Lançamentos · ${mes ? MES3[mes - 1] + '/' + ano : ano}</h2><p>${p ? 'Toque na categoria para editar. No Open Finance, a mudança vale para a contraparte. O ajuste individual fica disponível após importar o PDF.' : 'Cada lançamento do extrato com a categoria usada no resultado.'}</p></div></div>
     <div class="filters" id="cxFiltros">${filtrosHtml()}</div>
     <div id="cxLista"></div>
   </div>`;
@@ -543,7 +613,7 @@ function listaFiltrada(){
   const ano = E.ctx.ano, mes = Number(E.ctx.mes);
   const pre = mes ? `${ano}-${pad2(mes)}` : `${ano}-`;
   const q = norm(E.f.q), qd = E.f.q.replace(/\D/g, '');
-  return E.M.lancs.filter(x => x.data.startsWith(pre) && (!E.f.cat || x.categoria === E.f.cat) && (!E.f.linha || x.linha === E.f.linha)
+  return E.tela.lancs.filter(x => x.data.startsWith(pre) && (!E.f.cat || x.categoria === E.f.cat) && (!E.f.linha || x.linha === E.f.linha)
     && (!q || norm(`${x.contraparte} ${x.nome} ${x.texto} ${x.categoria} ${x.tipo}`).includes(q) || (qd.length >= 3 && Math.round(x.valor * 100).toString().includes(qd))))
     .sort((a, b) => b.data.localeCompare(a.data) || (b.ordem || 0) - (a.ordem || 0));
 }
@@ -553,7 +623,7 @@ function pintarLista(){
   const ent = lista.filter(x => x.direcao === 'entrada').reduce((a, x) => a + x.valor, 0);
   const sai = lista.filter(x => x.direcao === 'saida').reduce((a, x) => a + x.valor, 0);
   const linha = x => { const e = x.direcao === 'entrada';
-    return `<div class="cobrow"><div class="who"><b>${h(x.contraparte)}</b><small>${dBR(x.data)} · ${h(x.tipo)}${x.obs && x.obs !== 'Sem regra' ? ' · ' + h(x.obs) : ''}</small></div><button class="tag ${x.categoria === 'A classificar' ? 'warn' : 'info'} cx-cat" type="button" data-cx-cat="${h(x.id)}" ${p ? `title="Trocar a categoria"` : 'disabled'}>${h(x.categoria)}${x.ajustado ? ' · só este' : ''}</button><div class="val tn ${e ? 'cx-ent' : ''}">${e ? '+' : '−'} ${R2(x.valor)}</div></div>`; };
+    return `<div class="cobrow"><div class="who"><b>${h(x.contraparte)}</b><small>${dBR(x.data)} · ${x.finance?'Open Finance':'PDF'} · ${h(x.tipo)}${x.obs && x.obs !== 'Sem regra' ? ' · ' + h(x.obs) : ''}</small></div><button class="tag ${x.categoria === 'A classificar' ? 'warn' : 'info'} cx-cat" type="button" data-cx-cat="${h(x.id)}" ${p && !(x.finance&&(x.fixa||!norm(x.nome))) ? `title="Trocar a categoria"` : 'disabled'}>${h(x.categoria)}${x.ajustado ? ' · só este' : ''}</button><div class="val tn ${e ? 'cx-ent' : ''}">${e ? '+' : '−'} ${R2(x.valor)}</div></div>`; };
   el.innerHTML = lista.length
     ? `<p class="cx-resumo">${plural(lista.length, 'lançamento', 'lançamentos')} · entradas ${R2(ent)} · saídas ${R2(sai)}</p><div class="cx-lista cx-lanc">${lista.slice(0, E.limite).map(linha).join('')}</div>${lista.length > E.limite ? `<button class="btn sm cx-mais" type="button" data-cx="mais">Mostrar mais ${Math.min(80, lista.length - E.limite)}</button>` : ''}`
     : '<div class="empty">Nenhum lançamento com esses filtros.</div>';
@@ -598,13 +668,16 @@ function ligar(s){
   if(s.dataset.cxLigado) return;
   s.dataset.cxLigado = '1';
   s.addEventListener('click', e => {
-    const b = e.target.closest('[data-cx],[data-cx-linha],[data-cx-cat],[data-cx-fixo-rm],[data-cx-desfazer]');
+    const b = e.target.closest('[data-cx],[data-cx-linha],[data-cx-cat],[data-cx-fixo-rm],[data-cx-fixo-dia],[data-cx-desfazer]');
     if(!b || !s.contains(b)) return;
     if(b.dataset.cxLinha){ E.f.linha = b.dataset.cxLinha; E.f.cat = ''; atualizarFiltros(); const c = document.getElementById('cxCardLanc'); if(c) c.scrollIntoView({behavior: 'smooth', block: 'start'}); return; }
     if(b.dataset.cxCat){ abrirCategoria(b.dataset.cxCat); return; }
+    if(b.dataset.cxFixoDia){ editarDia(b.dataset.cxFixoDia); return; }
     if(b.dataset.cxFixoRm){ tirarFixo(b.dataset.cxFixoRm); return; }
     if(b.dataset.cxDesfazer){ desfazer(b.dataset.cxDesfazer); return; }
     const a = b.dataset.cx;
+    if(a==='of-atualizar'){consultarBanco();return;}
+    if(a==='of-conectar'||a==='of-renovar'){consultarBanco(a.slice(3));return;}
     if(a === 'recarregar'){ E.erro = ''; pintar(); recarregar(); }
     else if(a === 'caixinha') abrirCaixinha();
     else if(a === 'fixo-novo') abrirFixoNovo();
@@ -644,22 +717,22 @@ async function executar(btn, fn, okMsg){
 
 function abrirCategoria(id){
   if(!pode()) return;
-  const x = E.M.lancs.find(l => l.id === id); if(!x) return;
+  const x = E.tela.lancs.find(l => l.id === id); if(!x || (x.finance && (x.fixa||!norm(x.nome)))) return;
   const entra = x.direcao === 'entrada';
-  const mesmos = E.M.lancs.filter(l => l.contraparte === x.contraparte && l.direcao === x.direcao && !l.fixa).length;
+  const mesmos = E.tela.lancs.filter(l => l.contraparte === x.contraparte && l.direcao === x.direcao && !l.fixa).length;
   const atual = x.categoria;
   modal(`<h2 style="font-size:16px">Categoria do lançamento</h2>
     <p class="hint">${h(x.contraparte)} · ${h(x.tipo)} · ${dBR(x.data)} · ${entra ? '+' : '−'} ${R2(x.valor)}</p>
     <label class="cx-campo">Categoria<select id="cxCatSel">${CATEGORIAS.map(c => `<option value="${h(c[0])}" ${c[0] === atual ? 'selected' : ''}>${h(c[0])}</option>`).join('')}</select></label>
     <p class="hint" id="cxCatDesc" style="margin-top:6px"></p>
-    ${x.fixa ? '<p class="hint">Este tipo de lançamento tem categoria fixa; a troca vale só para ele.</p>' : `<fieldset class="cx-escopo"><legend class="sub" style="margin-bottom:6px">Vale para</legend><label><input type="radio" name="cxEsc" value="regra" checked><span>Todos os lançamentos de ${h(x.contraparte)} que ${entra ? 'entram' : 'saem'} (${mesmos} hoje) e os dos próximos extratos</span></label><label><input type="radio" name="cxEsc" value="um"><span>Só este lançamento</span></label></fieldset>`}
+    ${x.finance ? `<p class="hint">A regra vale para todos os lançamentos de ${h(x.contraparte)} que ${entra?'entram':'saem'}, inclusive próximos extratos. Ajustes individuais nos PDFs têm prioridade.</p>` : x.fixa ? '<p class="hint">Este tipo de lançamento tem categoria fixa; a troca vale só para ele.</p>' : `<fieldset class="cx-escopo"><legend class="sub" style="margin-bottom:6px">Vale para</legend><label><input type="radio" name="cxEsc" value="regra" checked><span>Todos os lançamentos de ${h(x.contraparte)} que ${entra ? 'entram' : 'saem'} (${mesmos} hoje) e os dos próximos extratos</span></label><label><input type="radio" name="cxEsc" value="um"><span>Só este lançamento</span></label></fieldset>`}
     <div class="actions"><button class="btn" type="button" data-cx-fechar>Cancelar</button><button class="btn primary" type="button" id="cxCatOk">Salvar</button></div>`, (root, fechar) => {
     const sel = root.querySelector('#cxCatSel'), desc = root.querySelector('#cxCatDesc');
     const mostrar = () => { const c = CATEGORIAS.find(c => c[0] === sel.value); desc.textContent = c ? `${c[2]}. Entra na linha "${c[1]}".` : ''; };
     sel.addEventListener('change', mostrar); mostrar();
     root.querySelector('#cxCatOk').addEventListener('click', async ev => {
       const cat = sel.value;
-      const escopo = x.fixa ? 'um' : root.querySelector('input[name="cxEsc"]:checked').value;
+      const escopo = x.finance?'regra':x.fixa ? 'um' : root.querySelector('input[name="cxEsc"]:checked').value;
       const ok = await executar(ev.currentTarget, async () => {
         if(escopo === 'regra'){
           await E.fonte.salvar('regras', regraPara(E.M.regras, x, x, cat));
@@ -671,23 +744,41 @@ function abrirCategoria(id){
   });
 }
 
+function campoDia(dia){
+  return `<label class="cx-campo">Dia de vencimento<select id="cxFxDia"><option value="">Estimar pelo último pagamento</option>${Array.from({length:31},(_,i)=>`<option value="${i+1}" ${Number(dia)===i+1?'selected':''}>Dia ${i+1}</option>`).join('')}</select></label>`;
+}
+function editarDia(n){
+  if(!pode())return;
+  const f=(E.M.cfg.fixos||[]).find(x=>x.n===n);
+  if(!f)return;
+  modal(`<h2 style="font-size:16px">${h(n)}</h2>${campoDia(f.dia)}
+    <p class="hint">Em meses mais curtos, o Radar usa o último dia do mês. Mudar a data não movimenta a conta.</p>
+    <div class="actions"><button class="btn" type="button" data-cx-fechar>Cancelar</button><button class="btn primary" type="button" id="cxSalvarDia">Salvar dia</button></div>`,(root,fechar)=>{
+    root.querySelector('#cxSalvarDia').addEventListener('click',async ev=>{
+      const dia=Number(root.querySelector('#cxFxDia').value)||null;
+      const novas=E.M.cfg.fixos.map(g=>g.n===n?{...g,dia}:g);
+      if(await executar(ev.currentTarget,()=>E.fonte.salvar('fixos',novas),'Dia atualizado'))fechar();
+    });
+  });
+}
 function abrirFixoNovo(){
   if(!pode()) return;
   const ja = new Set((E.M.cfg.fixos || []).map(f => f.n));
-  const mapa = {};
+  const mapa = Object.create(null);
   const fora = new Set(['Sócios', 'Caixinha', 'Entre contas da Fortal', 'Repasse a corretor', 'Devolução de corretor', 'Repasse de cliente à construtora', 'A classificar']);
-  E.M.lancs.filter(x => x.direcao === 'saida' && !ja.has(x.contraparte) && !fora.has(x.categoria)).forEach(x => { const m = mapa[x.contraparte] = mapa[x.contraparte] || {n: x.contraparte, q: 0, t: 0}; m.q++; m.t += x.valor; });
+  E.tela.lancs.filter(x => x.direcao === 'saida' && !ja.has(x.contraparte) && !fora.has(x.categoria)).forEach(x => { const m = mapa[x.contraparte] = mapa[x.contraparte] || {n: x.contraparte, q: 0, t: 0}; m.q++; m.t += x.valor; });
   const lista = Object.values(mapa).sort((a, b) => b.q - a.q || b.t - a.t).slice(0, 200);
-  if(!lista.length){ toast('Não há outra conta para acompanhar'); return; }
+  if(!lista.length){ toast('Classifique uma saída antes de adicioná-la às contas fixas.'); return; }
   modal(`<h2 style="font-size:16px">Acompanhar uma conta fixa</h2>
     <p class="hint">O Radar avisa quando o pagamento não aparecer no extrato dentro do intervalo.</p>
     <label class="cx-campo">Para quem a Fortal paga<select id="cxFxN">${lista.map(m => `<option value="${h(m.n)}">${h(m.n)} · ${plural(m.q, 'pagamento', 'pagamentos')}</option>`).join('')}</select></label>
     <label class="cx-campo">De quanto em quanto tempo<select id="cxFxP"><option value="1">Todo mês</option><option value="2">A cada 2 meses</option><option value="3">A cada 3 meses</option><option value="6">A cada 6 meses</option><option value="12">Uma vez por ano</option></select></label>
+    ${campoDia()}
     <label class="cx-campo">Como paga<select id="cxFxC"><option>Boleto</option><option>Pix</option><option>Débito automático</option><option>Cartão</option></select></label>
     <label class="cx-campo">Observação<input id="cxFxO" maxlength="140" placeholder="Opcional"></label>
     <div class="actions"><button class="btn" type="button" data-cx-fechar>Cancelar</button><button class="btn primary" type="button" id="cxFxOk">Acompanhar</button></div>`, (root, fechar) => {
     root.querySelector('#cxFxOk').addEventListener('click', async ev => {
-      const novo = {n: root.querySelector('#cxFxN').value, como: root.querySelector('#cxFxC').value, passo: Number(root.querySelector('#cxFxP').value) || 1, o: root.querySelector('#cxFxO').value.trim()};
+      const novo = {dia:Number(root.querySelector('#cxFxDia').value)||null, n: root.querySelector('#cxFxN').value, como: root.querySelector('#cxFxC').value, passo: Number(root.querySelector('#cxFxP').value) || 1, o: root.querySelector('#cxFxO').value.trim()};
       const ok = await executar(ev.currentTarget, () => E.fonte.salvar('fixos', (E.M.cfg.fixos || []).concat([novo])), `${novo.n} entrou nas contas fixas`);
       if(ok) fechar();
     });
@@ -855,6 +946,6 @@ function instDoRadar(){ const t = raiz.RadarTelas; if(!t || !t.motor || typeof t
 /* Previsão de caixa (Visão geral e aba Caixa): o caixa montado com os lançamentos do motor. Só leitura. */
 async function previsao(fonte, hoje, inst){ const M = await garantir(fonte, hoje); return M ? projecao(M, Array.isArray(inst) ? inst : instDoRadar(), hoje) : null; }
 
-raiz.RadarCaixa = {abrir, resumo, modelo, previsao};
+raiz.RadarCaixa = {abrir, resumo, modelo, previsao, encerrarBanco};
 
 })(typeof window !== 'undefined' ? window : globalThis);

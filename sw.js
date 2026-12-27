@@ -1,6 +1,6 @@
 // Radar de Comissões · service worker (app sem internet + avisos no celular)
-const V = 'radar-202612252035';
-const SHELL = ["./", "./index.html", "./predios.js?v=54673f9a5e", "./regras.js?v=2db06f4389", "./radar-app.js?v=b1988ddcd7", "./caixa.js?v=fcb049a897", "./lucro.js?v=f7eaefbe2a", "./painel.js?v=c42a5f4371", "./inicio.js?v=3b55f82903", "./cronograma.js?v=2f9a6e87d2", "./planilha.js?v=dd33d7849e", "./receber.js?v=f4ec9273c3", "./lancar.js?v=0730dec300", "./manifest.webmanifest", "./logo.png", "./icon-192.png", "./icon-512.png", "./badge-96.png", "./favicon-64.png", "./apple-touch-icon.png", "./vendor/chart.umd.js", "./vendor/jspdf.umd.min.js", "./vendor/jspdf.plugin.autotable.min.js", "./vendor/xlsx.full.min.js"];
+const V = 'radar-20261227-16bc0a13ab-91b04002a3';
+const SHELL = ["./", "./index.html", "./predios.js?v=54673f9a5e", "./regras.js?v=2db06f4389", "./open-finance.js?v=91b04002a3", "./radar-app.js?v=a65c2178df", "./caixa.js?v=16bc0a13ab", "./lucro.js?v=f7eaefbe2a", "./painel.js?v=c42a5f4371", "./inicio.js?v=3b55f82903", "./cronograma.js?v=2f9a6e87d2", "./planilha.js?v=dd33d7849e", "./receber.js?v=f4ec9273c3", "./lancar.js?v=0730dec300", "./manifest.webmanifest", "./logo.png", "./icon-192.png", "./icon-512.png", "./badge-96.png", "./favicon-64.png", "./apple-touch-icon.png", "./vendor/chart.umd.js", "./vendor/jspdf.umd.min.js", "./vendor/jspdf.plugin.autotable.min.js", "./vendor/xlsx.full.min.js"];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

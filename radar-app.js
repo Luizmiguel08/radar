@@ -8,7 +8,7 @@
 const CFG = {
   url: 'https://rhgdztlhlqyhbbmioarm.supabase.co',
   chave: 'sb_publishable_ceb29zcFJiWznxyJ10k-tg_orA-Ht2d',
-  versao: '202612252035',
+  versao: '202612271146',
   intervalo: 20000,          // atualização com o app aberto
   completaCada: 15 * 60000   // recarga completa de tempos em tempos
 };
@@ -137,7 +137,7 @@ function aplicar(r){
 }
 
 /* ---------- abrir direto numa tela (toque no aviso) ---------- */
-const TELAS = { cobrancas: 'cobrancas', extrato: 'brokers', repasses: 'repasses', receber: 'installments' };
+const TELAS = { caixa: 'caixa', cobrancas: 'cobrancas', extrato: 'brokers', repasses: 'repasses', receber: 'installments' };
 function irParaHash(){
   if((location.hash || '') === '#crm'){
     if(!est.carregado) return;
@@ -146,6 +146,7 @@ function irParaHash(){
     return;
   }
   let alvo = TELAS[(location.hash || '').slice(1)];
+  if(alvo==='caixa' && !['admin','time'].includes(nivel()))return;
   if((alvo === 'cobrancas' || alvo === 'installments') && nivel() !== 'corretor' && window.RadarReceber) alvo = 'receber';
   if(!alvo || !est.carregado) return;
   const b = document.querySelector('#nav [data-v="' + alvo + '"], #subnav [data-v="' + alvo + '"]');
@@ -324,6 +325,24 @@ async function escreverCaixa(fn, args, ms){
   return r;
 }
 const caixa = {
+  segredos: () => nivel()==='admin' ? 'https://supabase.com/dashboard/project/'+new URL(CFG.url).hostname.split('.')[0]+'/functions/secrets' : '',
+  async banco(acao='consultar',item){
+    if(!codigo || (nivel()!=='admin' && !(nivel()==='time'&&acao==='consultar'))) return {estado:'negado'};
+    const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),32000);
+    const entrada=codigo;
+    try{
+      const r=await fetch(CFG.url+'/functions/v1/radar-open-finance',{
+        method:'POST',cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',
+        headers:{apikey:CFG.chave,'Content-Type':'application/json'},signal:ctl.signal,
+        body:JSON.stringify({codigo:entrada,acao,...(acao==='vincular'?{item}:{})})
+      });
+      if(r.status===403 || codigo!==entrada || LS.get(K.codigo)!==entrada) return {estado:'negado'};
+      const b=await r.json();
+      if(!b?.estado || (!r.ok && b.estado!=='revisar')) return {estado:'indisponivel'};
+      return b;
+    }catch{ return {estado:'indisponivel'}; }
+    finally{ clearTimeout(timer); }
+  },
   podeEditar: () => nivel() === 'admin',
   async carregar(){
     let r;
@@ -524,6 +543,7 @@ function mostrarGate(modo, opts){
 
 /* ---------- saída e troca de acesso ---------- */
 function limparSessao(){
+  window.RadarCaixa?.encerrarBanco?.();
   [K.codigo, K.nivel, K.cache, K.corretor, 'radar-last-access'].forEach(k => LS.del(k));
 }
 function acessoRecusado(r){
@@ -531,6 +551,12 @@ function acessoRecusado(r){
   limparSessao();
   location.replace(location.pathname + '?saiu=codigo');
 }
+window.addEventListener('storage', e=>{
+  if((e.key===K.codigo || e.key===null) && codigo && LS.get(K.codigo)!==codigo) {
+    window.RadarCaixa?.encerrarBanco?.();
+    location.reload();
+  }
+});
 function trocouNivel(){ LS.del(K.cache); location.reload(); }
 function confirmar(titulo, texto, sim){
   return new Promise(res => {
