@@ -200,6 +200,10 @@ body[data-tela="receber"] .main{padding:0}
 .rc-export span{font-size:12px;color:var(--pick);width:100%;text-align:right}
 .rc-tot b,.rc-export b{font-size:14px}
 .rc-tot span{margin-left:4px}
+.rc-avisos{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+#raReceber .rc-avisos .rc-btn{font-size:12px;padding:7px 10px;min-height:32px;color:var(--mut);background:var(--paper)}
+#raReceber .rc-avisos .rc-btn[aria-pressed=true],#raReceber .rc-alerta{color:var(--amber);font-weight:650}
+#raReceber .rc-avisos .rc-btn[aria-pressed=true]{border-color:currentColor;background:var(--amber-bg)}
 .rc-atalhos{display:flex;flex-wrap:wrap;gap:5px}
 #raReceber .rc-tot [data-previstos]{background:var(--amber-bg);color:var(--amber);border-color:transparent}
 #raReceber .rc-tot [data-previstos]:hover{border-color:currentColor}
@@ -283,6 +287,12 @@ const comPlanilha = () => !!(window.RadarPlanilha && RadarPlanilha.abrir && Rada
 const podeAgir = t => !!(t.acoes && t.acoes.pode && t.acoes.pode());
 function baixa(x, p, rot){ return x.lista === 'falta' ? `<button type="button" class="ouro" data-faz="recebido" data-id="${esc(x.s.id)}" data-idx="${p.idx}">${rot || 'Recebi'}</button>` : `<button type="button" class="ouro" data-faz="${x.tipo === 'entrada' ? 'entradaPaga' : 'clientePagou'}" data-id="${esc(x.s.id)}" data-idx="${p.idx}">${rot || 'Cliente pagou'}</button>`; }
 function aberta(x, t, emFicha=false){
+  const conflito=x.alerta||(x.varias||[x]).some(y=>y.ps.some(p=>alertaData(y.s,y.tipo==='entrada'?'entrada':y.tipo==='parcela'?'parcela':'',valida(p.dataCliente),valida(p.dataRecebimento),valida(p.dataPago))));
+  if(conflito){
+    const p=x.ps[0], unico=x.tipo==='entrada'||x.ps.length===1;
+    const conferir=podeAgir(t)&&unico&&x.lista!=='falta'?baixa(x,p,x.tipo==='entrada'?'Confirmar entrada':'Confirmar parcela'):'';
+    return `<div class="rb-ab"><p class="rb-msg">Confira as datas de ${esc(x.tipo==='entrada'?'entrada':nomeDa(p))} no contrato antes de cobrar. O cronograma tem datas fora de ordem.</p><div class="rb-bts"><button type="button" data-venda="${esc(x.s.id)}:${p.idx}">Abrir a venda</button>${conferir}</div></div>`;
+  }
   const ys = x.varias || [x], pode = podeAgir(t), msg = mensagem(x, t), p = x.ps[0], um = ys.length === 1 && (x.tipo === 'entrada' || x.ps.length === 1), semCrono = x.grupo === 'cronograma', cobra = x.lista === 'vencida' || x.grupo === 'atrasou', k = esc(x.k);
   const valorCli = x.tipo === 'entrada' ? S(ys, y => Number(y.s.entrada) || 0) : S(ys, y => S(y.ps, q => Number(q.valorCliente) || 0));
   const conta = [`Comissão de <b>${R2(x.com)}</b>${x.emp < x.com - 0.005 ? `, <b>${R2(x.emp)}</b> da Fortal` : ', toda da Fortal'}.`,
@@ -331,13 +341,14 @@ const CLASSES = {
   recebido:['Comissão recebida','green','Ver recebimento'],
   revisar:['A revisar','amber','Revisar venda']
 };
-const FILTROS = {tudo:'Todas as situações',aberto:'Total em aberto',falta:'Cliente pagou, falta receber',cliente:'Depende do cliente',vencida:'Vencidas do cliente',avencer:'A vencer em 30 dias',semdata:'Repasse sem data',sembaixa:'Recebidas sem data',...Object.fromEntries(Object.entries(CLASSES).map(([k,v])=>[k,v[0]]))};
+const FILTROS = {tudo:'Todas as situações',aberto:'Total em aberto',falta:'Cliente pagou, falta receber',cliente:'Depende do cliente',vencida:'Vencidas do cliente',avencer:'A vencer em 30 dias',semdata:'Repasse sem data',sembaixa:'Recebidas sem data',datas:'Conferir datas',...Object.fromEntries(Object.entries(CLASSES).map(([k,v])=>[k,v[0]]))};
 const DATAS = {ref:'Data da etapa',dc:'Parcela do cliente',cp:'Pagamento do cliente',pr:'Repasse previsto',pg:'Comissão recebida'};
 const EXPLICA = {
   atraso:'O cliente pagou. <b>A data prevista já passou</b> e a Fortal ainda não registrou o repasse.',
   espera:'O cliente pagou. O repasse está previsto <b>para hoje ou para uma data futura</b>. Se estiver <b>sem data</b>, confirme a previsão com a construtora.',
   programado:'A data vem do <b>cronograma da construtora</b>. O pagamento da parcela do cliente ainda precisa de confirmação. Se a data já passou, confira o repasse com a construtora.',
   falta:'O cliente pagou e a comissão segue em aberto. Este total reúne <b>Repasse em atraso</b> e <b>Aguardando repasse</b>, inclusive os casos sem data.',
+  datas:'Há datas fora da ordem esperada. Compare o contrato e o comprovante antes de cobrar. Estes itens já estão nos totais das próprias situações.',
   sembaixa:'O Radar já registrou a comissão como recebida. Confira a data do crédito para incluí-la no mês correto.',
   semdata:'O cliente pagou. <b>Confirme a data do repasse</b> com a construtora.'
 };
@@ -375,6 +386,14 @@ function etapa(s,p,hoje){
   if(vinculaEntrada(p)||!dc||p.status==='aguardando'||p.clientePagou)return 'revisar';
   return dc<hoje?'parcela':'futuro';
 }
+// Alertas de conciliação são uma camada de revisão, sem criar ou alterar lançamentos.
+function alertaData(s,sit,dc,pr,pg){
+  const venda=valida(s.dataVenda),entrada=valida(s.dataEntrada);
+  if(pg&&venda&&pg<venda)return 'Baixa anterior à venda';
+  if(sit==='parcela'&&dc&&venda&&dc<venda)return 'Parcela anterior à venda';
+  if(sit==='entrada'&&pr&&entrada&&pr<entrada)return 'Repasse antes da entrada prevista';
+  return '';
+}
 function registros(t){
   const hoje=t.hoje(),cfg=t.config(),prazo=prazoEntrada(cfg),X=[];
   for(const s of t.vendas()||[]){
@@ -405,7 +424,7 @@ function registros(t){
         sit==='entrada'&&ent?'Entrada a confirmar':p.pago?'Sem confirmação separada':
         sit==='parcela'||sit==='entrada'&&!porEntrada&&dc&&dc<hoje?'Vencida sem confirmação':
         sit==='futuro'||sit==='entrada'&&!porEntrada&&dc?'A vencer':sit==='entrada'?'Aguarda entrada':'A conferir';
-      X.push({k:'r:'+s.id+':'+p.idx,s,sc,p,ps:[p],sit,dona,ref,dc,cp,pr,pg,valor,nome,situacao,confirmado,lista,grupo,tipo,pagou:cp,
+      X.push({k:'r:'+s.id+':'+p.idx,s,sc,p,ps:[p],alerta:alertaData(s,sit,dc,pr,pg),sit,dona,ref,dc,cp,pr,pg,valor,nome,situacao,confirmado,lista,grupo,tipo,pagou:cp,
         dias:ref?dias(ref,hoje):0,com:moeda(p.comissao),emp:moeda(p.empresa)});
     }
   }
@@ -418,6 +437,7 @@ function combina(x,sit,hoje){
     case 'falta':return pagoCliente(x);
     case 'cliente':return emCliente(x);
     case 'semdata':return pagoCliente(x)&&!x.pr;
+    case 'datas':return !!x.alerta;
     case 'sembaixa':return x.sit==='recebido'&&!x.pg;
     case 'vencida':return emCliente(x)&&x.ref&&x.ref<hoje;
     case 'avencer':return emCliente(x)&&x.ref>=hoje&&x.ref<=addD(hoje,HORIZONTE);
@@ -427,9 +447,10 @@ function combina(x,sit,hoje){
 function ordenadas(xs){
   const ordem=Object.keys(CLASSES), entradas=new Map(), agrupadas=[];
   for(const x of xs){
-    if(x.sit!=='entrada'){agrupadas.push(x);continue;}
+    if(x.sit!=='entrada'||E.situacao==='datas'){agrupadas.push(x);continue;}
     let y=entradas.get(x.s.id);
     if(!y){y={...x,ps:[],com:0,emp:0};entradas.set(x.s.id,y);agrupadas.push(y);}
+    if(x.alerta&&!y.alerta)y.alerta=x.alerta;
     y.ps.push(x.p);y.com+=x.com;y.emp+=x.emp;
   }
   return agrupadas.sort((a,b)=>ordem.indexOf(a.sit)-ordem.indexOf(b.sit)||
@@ -519,13 +540,14 @@ function mais(x,t){
   const btn=`<div class="rb-bts"><button type="button" data-venda="${esc(x.s.id)}:${Math.max(x.p.idx,0)}">${programado?'Ver cronograma':'Abrir a venda'}</button></div>`;
   const inativo=programado||['recebido','revisar'].includes(x.sit);
   return `<div class="rc-detalhe"><dl>
+    ${x.alerta?detalhe('Venda',valida(x.s.dataVenda)?dmy(x.s.dataVenda):'Sem data'):''}
     ${detalhe('Corretor',x.s.corretor||'Não informado')}
     ${detalhe('Construtora',x.dona)}
     ${detalhe('Parcela do cliente',x.dc?dmy(x.dc):'Sem data')}
     ${detalhe('Pagamento do cliente',x.cp?dmy(x.cp):x.situacao)}
     ${detalhe('Repasse previsto',x.pr?dmy(x.pr):'Sem data')}
     ${detalhe('Recebido pela Fortal',x.pg?dmy(x.pg):x.p.pago?'Sem data':'Em aberto')}
-    </dl><p>${proximo}</p>${inativo?btn:aberta(x,t)}</div>`;
+    </dl>${x.alerta?`<p><b>${esc(x.alerta)}.</b> Confira a data no contrato antes de cobrar ou dar baixa.</p>`:`<p>${proximo}</p>`}${inativo?btn:aberta(x,t)}</div>`;
 }
 function item(x,t){
   const {s,p}=x,[rot,tom,acao]=CLASSES[x.sit],on=E.aberto===x.k,consulta=x.sit==='entrada',valor=consulta?Number(s.entrada):x.valor;
@@ -543,11 +565,11 @@ function item(x,t){
   return `<li data-cli="${esc(x.k)}" data-tom="${tom}" data-com="${x.com.toFixed(2)}" data-etapa="${x.sit}">
     <button class="rc-row" type="button" data-abre="${esc(x.k)}" aria-expanded="${on}">
       <span class="rc-pessoa"><b>${esc(cliente(s))}</b><small>${esc(projeto)}</small></span>
-      <span class="rc-etapa"><b>${rot}</b><small>${esc(info)}</small></span>
+      <span class="rc-etapa"><b>${rot}</b><small>${esc(info)}</small>${x.alerta?`<small class="rc-alerta">${esc(x.alerta)}</small>`:''}</span>
       <span class="rc-cliente"><b>${esc(nome)}</b><small>${x.sit==='programado'?'Cronograma da construtora':valor>0?R2(valor):'Valor a conferir'}</small></span>
       <span class="rc-data">${repasse?'<small class="rc-previsto">Repasse previsto</small>':''}<b>${data}</b><small>${esc(obs)}</small></span>
       <span class="rc-valor"><b>${R2(x.com)}</b><small>${esc(valorCom)}</small></span>
-      <span class="rc-acao">${on?'Fechar':acao} <i aria-hidden="true">${on?'−':'+'}</i></span>
+      <span class="rc-acao">${on?'Fechar':x.alerta?'Conferir datas':acao} <i aria-hidden="true">${on?'−':'+'}</i></span>
     </button>${on?mais(x,t):''}</li>`;
 }
 const opcao=(v,n,a)=>`<option value="${esc(v)}"${a===v?' selected':''}>${esc(n)}</option>`;
@@ -555,6 +577,10 @@ const selecao=(k,n,op,extra='')=>`<label>${n}<select data-selecao="${k}" ${extra
 const repassesDoMes=(mes,sit='falta')=>E.base==='pr'&&E.situacao===sit&&E.mes===mes;
 function painel(t){
   const m=R=modelo(t), total=m.linhas.length;
+  const avisos=[['datas','Conferir datas'],['sembaixa','Recebidas sem data']].map(([k,n])=>{
+    const casos=m.seleciona(k);if(!casos.length)return '';
+    return `<button type="button" data-sit="${k}" class="rc-btn" aria-pressed="${E.situacao===k}">${n} · ${pl(casos.length,'lançamento','lançamentos')}</button>`;
+  }).join('');
   const mesAtual=m.hoje.slice(0,7), rotuloMes=C.fmt.MES3[Number(mesAtual.slice(5))-1].toLowerCase()+'/'+mesAtual.slice(2,4);
   const periodo=E.mes?mesTxt(E.mes)+' · '+DATAS[E.base]:'Todos os meses';
   const explica=E.situacao==='falta'&&E.base==='pr'&&E.mes&&E.mes!=='sem'
@@ -588,6 +614,7 @@ function painel(t){
     <div class="rc-strip" role="group" aria-label="Comissão bruta em aberto">${['falta','programado','cliente','revisar','aberto'].map(k=>cartao(m,k)).join('')}</div>
     <div class="rc-cards" role="group" aria-label="Comissão bruta por situação">${['atraso','entrada','parcela','espera','futuro','recebido'].map(k=>cartao(m,k)).join('')}</div>
     <div class="rc-legenda">Comissões brutas · Clique em um indicador para filtrar. A data da etapa indica o prazo do cliente, a previsão de repasse ou o recebimento.</div>
+    ${avisos?`<div class="rc-avisos" role="group" aria-label="Conferência do período">${avisos}</div>`:''}
     <section class="rc-box">
       <div class="rc-bar">
         <div class="rc-scope">${selecao('situacao','Situação',Object.entries(FILTROS))}
