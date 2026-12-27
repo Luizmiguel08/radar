@@ -72,9 +72,9 @@ const FECHADOS = ['financ', 'depois']; // não pedem nada agora: ficam recolhido
 const ABAS = [['falta', 'Pagou, falta receber'], ['vencida', 'Vencida'], ['avencer', 'A vencer']];
 const ordem = {falta: (a, b) => a.grupo === 'atrasou' ? b.com - a.com : (a.ref || '').localeCompare(b.ref || '') || b.com - a.com, vencida: (a, b) => a.grupo === 'velha' ? b.com - a.com : b.dias - a.dias || b.com - a.com, avencer: (a, b) => a.ref.localeCompare(b.ref) || b.com - a.com};
 function listas(t){
-  const J = juntar(t), q = nz(E.q), casa = x => !q || nz([x.s.cliente, x.s.corretor, x.s.construtora, bonito(x.s.construtora), x.s.unidade, x.s.empreendimento].join(' | ')).includes(q);
+  const J = juntar(t), q = nz(E.q), f=E.filtro, filtro=x=>!f||((!f.grupo||x.grupo===f.grupo)&&(!f.tipo||x.tipo===f.tipo)&&(!f.builder||nz(x.s.construtora)===nz(f.builder))&&(!f.id||String(x.s.id)===String(f.id))&&(!f.ref||x.ref===f.ref)), casa = x => !q || nz([x.s.cliente, x.s.corretor, x.s.construtora, bonito(x.s.construtora), x.s.unidade, x.s.empreendimento].join(' | ')).includes(q);
   const R = {hoje: J.hoje, fim: J.fim};
-  for(const [a] of ABAS){ const todos = agrupar(J.L[a]).sort(ordem[a]), xs = todos.filter(casa); R[a] = {grupos: GRUPOS[a].map(([id, rot]) => { const g = xs.filter(x => x.grupo === id); return {id, rot, xs: g, todos: todos.filter(x => x.grupo === id), com: S(g, x => x.com), emp: S(g, x => x.emp)}; })}; const conta = R[a].grupos.filter(g => !FECHADOS.includes(g.id)); R[a].n = new Set(conta.flatMap(g => g.xs.map(x => nz(x.s.cliente) ? nz(x.s.cliente) + '|' + nz(x.s.construtora) : x.s.id))).size; R[a].com = S(conta, g => g.com); R[a].emp = S(conta, g => g.emp); }
+  for(const [a] of ABAS){ const todos = agrupar(J.L[a]).sort(ordem[a]), xs = agrupar(J.L[a].filter(filtro)).sort(ordem[a]).filter(casa); R[a] = {grupos: GRUPOS[a].map(([id, rot]) => { const g = xs.filter(x => x.grupo === id); return {id, rot, xs: g, todos: todos.filter(x => x.grupo === id), com: S(g, x => x.com), emp: S(g, x => x.emp)}; })}; const conta = R[a].grupos.filter(g => !FECHADOS.includes(g.id) || (f && f.grupo === g.id)); R[a].n = new Set(conta.flatMap(g => g.xs.map(x => nz(x.s.cliente) ? nz(x.s.cliente) + '|' + nz(x.s.construtora) : x.s.id))).size; R[a].com = S(conta, g => g.com); R[a].emp = S(conta, g => g.emp); }
   return R;
 }
 
@@ -189,7 +189,7 @@ body[data-tela="receber"] .main{padding:0 0 96px}
 const folha = document.createElement('style'); folha.textContent = CSS; document.head.appendChild(folha);
 
 /* ---------- desenho ---------- */
-const E = {aba: 'falta', q: '', aberto: '', abre: {}, copiou: ''};
+const E = {aba: 'falta', q: '', aberto: '', abre: {}, copiou: '', filtro: null};
 let R = null, ultimo = '';
 // um prédio por lista, uma janela por cliente: contorno vermelho atrasado, apagada no prazo
 function predio(a, alto){
@@ -234,7 +234,7 @@ function aberta(x, t){
 }
 function coluna(a, t){
   const D = R[a], gs = D.grupos.filter(g => g.xs.length);
-  return `<section class="rb-col" data-lista="${a}" data-n="${D.n}" data-com="${D.com.toFixed(2)}"><div class="rb-cab"><h2>${ABAS.find(x => x[0] === a)[1]}${D.n ? `<span class="t3">, ${pl(D.n, 'cliente', 'clientes')}</span>` : ''}</h2><span class="v">${rm(D.com)}</span>${CEL.matches && comPlanilha() ? '<button type="button" class="rb-bt" data-plan="">Planilhas</button>' : ''}<p>${frase(a)}</p></div>`
+  return `<section class="rb-col" data-lista="${a}" data-n="${D.n}" data-com="${D.com.toFixed(2)}"><div class="rb-cab"><h2>${ABAS.find(x => x[0] === a)[1]}${D.n ? `<span class="t3">, ${pl(D.n, 'cliente', 'clientes')}</span>` : ''}</h2><span class="v">${rm(D.com)}</span><small class="t2">Comissão bruta · Fortal: ${R2(D.emp)}</small>${CEL.matches && comPlanilha() ? '<button type="button" class="rb-bt" data-plan="">Planilhas</button>' : ''}<p>${frase(a)}</p></div>`
     + (gs.length ? gs.map(g => { const fecha = FECHADOS.includes(g.id), on = !fecha || !!E.abre[g.id], tit = `<h3>${g.rot}</h3><span>${pl(g.xs.length, 'cliente', 'clientes')}, ${R0(g.com)}</span>`;
       return `<div class="rb-g" data-g="${g.id}">${fecha ? `<button type="button" data-fecha="${g.id}" aria-expanded="${on}">${tit}</button>` : tit}</div>${on ? `<ul>${g.xs.map(x => linha(x, t)).join('')}</ul>` : ''}`; }).join('') : `<p class="rb-vazio">${E.q ? 'Ninguém com esse nome nesta lista.' : a === 'falta' ? 'Nada a receber agora.' : a === 'vencida' ? 'Nenhum cliente atrasado.' : 'Nada a vencer.'}</p>`) + '</section>';
 }
@@ -243,9 +243,11 @@ function pintar(){
   R = listas(t); if(E.aberto && !acha(E.aberto)) E.aberto = ''; const cel = CEL.matches, nAv = t.avisos ? t.avisos() : 0;
   const busca = `<input type="search" class="rb-busca" data-busca value="${esc(E.q)}" placeholder="Cliente, corretor ou construtora" aria-label="Procurar cliente, corretor ou construtora" autocomplete="off">`;
   const fim = `<div class="rb-fim"><button type="button" class="rb-bt" data-ir="installments">Todos os lançamentos</button><button type="button" class="rb-bt" data-ir="entradas">Régua da entrada</button></div>`;
-  const html = cel
-    ? `<div class="rb-ceu"><div class="rb-topo"><h1>Receber e cobrar</h1><button type="button" class="rb-sino" data-ir="alerts" aria-label="${pl(nAv, 'aviso', 'avisos')}">${P.icone('avisos', 22)}${nAv ? `<b>${nAv}</b>` : ''}</button></div><div class="rb-cols" role="group" aria-label="Qual lista ver">${ABAS.map(([a, rot]) => `<button type="button" class="rb-aba" data-aba="${a}" aria-pressed="${E.aba === a}">${predio(a, 104)}<span class="pe"><b>${R[a].n}</b>${rot}</span></button>`).join('')}</div></div><div class="rb-corpo">${busca}${coluna(E.aba, t)}</div>${fim}`
-    : `<div class="rb-ceu"><div class="rb-topo"><h1>Receber e cobrar</h1>${busca}${comPlanilha() ? '<button type="button" class="rb-bt" data-plan="">Planilhas</button>' : ''}<button type="button" class="rb-bt" data-ir="installments">Todos os lançamentos</button><button type="button" class="rb-bt" data-ir="entradas">Régua da entrada</button></div><div class="rb-cols" style="padding-top:20px">${ABAS.map(([a]) => `<div class="rb-aba">${predio(a, 132)}</div>`).join('')}</div></div><div class="rb-corpo rb-cols">${ABAS.map(([a]) => coluna(a, t)).join('')}</div><div class="rb-fim"></div>`;
+  const filtrado=!!E.filtro;
+  const titFiltro=filtrado ? (E.filtro.builder || (E.filtro.kind==='atraso'?'Construtora em atraso':E.filtro.kind==='entrada'?'Entrada vencida':E.filtro.kind==='parcela'?'Parcela vencida':E.filtro.kind==='semdata'?'Sem cronograma':'Pagamento / comissão')) : '';
+  const header = `<div class="rb-ceu"><div class="rb-topo"><h1>Cobranças e comissões</h1>${cel?`<button type="button" class="rb-sino" data-ir="alerts" aria-label="${pl(nAv, 'aviso', 'avisos')}">${P.icone('avisos', 22)}${nAv?`<b>${nAv}</b>`: ''}</button>`: ''}${!cel?busca:''}${!cel&&comPlanilha()?'<button type="button" class="rb-bt" data-plan="">Planilhas</button>':''}</div><div class="rb-cols" role="group" aria-label="Listas de cobrança">${ABAS.map(([a,rot])=>`<button type="button" class="rb-aba rcm" data-aba="${a}" aria-pressed="${E.aba===a}"><b>${R[a].n}</b><span>${rot}</span><span>${rm(R[a].com)}</span></button>`).join('')}</div></div>`;
+  const tag = filtrado ? `<div class="rcm-filter"><span>Filtro do painel: <b>${esc(titFiltro)}</b></span><button type="button" data-limpar>Ver todas</button></div>`:'';
+  const html = header + tag + `<div class="rb-corpo rcm-one">${cel?busca:''}${coluna(E.aba,t)}</div>` + fim;
   if(html === ultimo && el.firstChild) return;
   const a = document.activeElement; let foco = '', pos = null;
   if(a && el.contains(a)){ const at = ['data-busca', 'data-abre', 'data-aba', 'data-copia', 'data-fecha', 'data-ir', 'data-venda', 'data-crono', 'data-plan'].find(k => a.hasAttribute(k)); if(at){ foco = `[${at}="${String(a.getAttribute(at)).replace(/["\\]/g, '\\$&')}"]`; if(at === 'data-busca') pos = a.selectionStart; } }
@@ -267,7 +269,8 @@ const acha = k => { for(const [a] of ABAS) for(const g of R[a].grupos) for(const
 function ligar(el){
   el.addEventListener('click', e => {
     const q = s => e.target.closest(s), t = telas(); let b; if(!t) return;
-    if((b = q('[data-aba]'))){ E.aba = b.dataset.aba; E.aberto = ''; pintar(); return; }
+    if((b = q('[data-limpar]'))){ E.filtro=null; E.aberto=''; E.q=''; pintar(); return; }
+    if((b = q('[data-aba]'))){ E.aba = b.dataset.aba; E.filtro=null; E.aberto = ''; pintar(); return; }
     if((b = q('[data-abre]'))){ E.aberto = E.aberto === b.dataset.abre ? '' : b.dataset.abre; E.copiou = ''; pintar(); mostrarAberta(el); return; }
     if((b = q('[data-fecha]'))){ E.abre[b.dataset.fecha] = !E.abre[b.dataset.fecha]; pintar(); return; }
     if((b = q('[data-copia]'))){ const k = b.dataset.copia, p = b.closest('.rb-ab').querySelector('.rb-msg'); if(p && t.copiar) t.copiar(p.textContent); E.copiou = k; pintar(); setTimeout(() => { if(E.copiou === k){ E.copiou = ''; if($('raReceber')) pintar(); } }, 2500); return; }
@@ -285,10 +288,11 @@ CEL.addEventListener('change', () => { if($('raReceber') && document.body.datase
 window.RadarReceber = {
   desenhar(){ try{ desenhar(); }catch(e){ console.error(e); } },
   // abre a tela já numa lista ('falta', 'vencida' ou 'avencer'), com a busca preenchida se vier um nome
-  abrir(aba, q){ if(ABAS.some(a => a[0] === aba)) E.aba = aba; E.q = q || ''; E.aberto = ''; const t = telas(); if(t && t.ir) t.ir('receber'); },
+  abrir(aba, q, filtro){ if(ABAS.some(a => a[0] === aba)) E.aba = aba; E.q = q || ''; E.filtro=filtro||null; E.aberto = filtro&&filtro.selected||''; if(filtro&&filtro.grupo)E.abre[filtro.grupo]=true; const t = telas(); if(t && t.ir) t.ir('receber'); },
+  fila(t){ return juntar(t); },
   // quantas vendas pedem cobrança agora (o número do menu)
   pedem(){ const c = this.contas(); return c ? c.falta.grupos[0].xs.length + c.vencida.n : 0; },
   // os números das três listas, para o menu e para os testes
-  contas(){ const t = telas(); if(!t || !t.motor) return null; const q = E.q; E.q = ''; try{ return listas(t); }finally{ E.q = q; } }
+  contas(){ const t = telas(); if(!t || !t.motor) return null; const q = E.q, f=E.filtro; E.q = ''; E.filtro=null; try{ return listas(t); }finally{ E.q = q; E.filtro=f; } }
 };
 })();

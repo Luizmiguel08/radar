@@ -27,7 +27,7 @@ const S = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
 /* ---------- aparência ---------- */
 const CSS = `
 body.ini-ativo[data-tela="overview"] .main{padding:0}
-body.ini-ativo[data-tela="overview"] .topbar,body.ini-ativo #sec-overview > :not(#raResumo):not(.in-aberto){display:none!important}
+body.ini-ativo[data-tela="overview"] .topbar,body.ini-ativo #sec-overview > :not(#raResumo):not(#fortalExecutivo):not(.in-aberto){display:none!important}
 body.ini-ativo[data-tela="overview"] .ro-note,body.ini-ativo[data-tela="overview"] .banner{margin:0;border-radius:0;border-width:0 0 1px}
 #raResumo{color:var(--tx);font-size:15px;line-height:1.42;font-variant-numeric:tabular-nums}
 :where(#raResumo) :is(p,h1,h2,h3,ul,dl,dd){margin:0;padding:0;list-style:none}
@@ -663,6 +663,6 @@ window.RadarPainel = {
   // o modelo do Caixa que a tela leu (a mesma leitura da aba Caixa)
   caixa: () => C.caixa().M,
   // abre numa das partes: 'mes', 'ano' ou 'ind'
-  mostrar(parte){ E.parte = parte; if(!aberta()) return; pintar(); const a = !CEL.matches && parte === 'ind' ? $('inIndicadores') : null; if(a) window.scrollTo({top: a.getBoundingClientRect().top + scrollY - 20, behavior: 'smooth'}); else window.scrollTo({top: 0}); }
+  mostrar(parte){ window.FortalExecutivo?.mostrarAnalises(true); E.parte = parte; if(!aberta()) return; pintar(); const a = !CEL.matches && parte === 'ind' ? $('inIndicadores') : null; if(a) window.scrollTo({top: a.getBoundingClientRect().top + scrollY - 20, behavior: 'smooth'}); else window.scrollTo({top: 0}); }
 };
 })();

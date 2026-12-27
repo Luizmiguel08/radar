@@ -363,6 +363,7 @@ body.broker #extBroker{pointer-events:none;opacity:.7}
 body.broker .broker-bar{display:flex}
 #extInline .ext{margin-top:12px}
 </style>
+<link rel="stylesheet" href="fortal-executivo.css?v=0b1298e7a9">
 </head>
 <body>
 
@@ -703,14 +704,15 @@ body.broker .broker-bar{display:flex}
 <script src="predios.js?v=54673f9a5e"></script>
 <script src="regras.js?v=2db06f4389"></script>
 <script src="open-finance.js?v=91b04002a3"></script>
-<script src="radar-app.js?v=a65c2178df"></script>
+<script src="radar-app.js?v=38f3c42087"></script>
 <script src="caixa.js?v=16bc0a13ab"></script>
 <script src="lucro.js?v=f7eaefbe2a"></script>
 <script src="painel.js?v=c42a5f4371"></script>
-<script src="inicio.js?v=3b55f82903"></script>
+<script src="inicio.js?v=083a6b225a"></script>
 <script src="cronograma.js?v=2f9a6e87d2"></script>
 <script src="planilha.js?v=dd33d7849e"></script>
-<script src="receber.js?v=f4ec9273c3"></script>
+<script src="receber.js?v=c720df62eb"></script>
+<script src="fortal-executivo.js?v=d8ec63e5d8"></script>
 <script src="lancar.js?v=0730dec300"></script>
 <script>
 (function(){
@@ -1079,9 +1081,9 @@ function setFoot(a,b){ document.getElementById('footStatus').textContent=a; docu
 /* ---------- navigation ---------- */
 const icoJ = (n,l) => window.RadarPredios ? RadarPredios.icone(n,l||20) : '';
 const NAV = [
-  {id:'overview',label:'Início',sub:'O mês, o ano e os indicadores da Fortal',icon:icoJ('inicio')},
+  {id:'overview',label:'Visão executiva',sub:'O mês, o ano e os indicadores da Fortal',icon:icoJ('inicio')},
   {id:'sales',label:'Vendas',sub:'Cadastro e acompanhamento de cada venda',icon:icoJ('vendas')},
-  {id:'receber',label:'Receber e cobrar',sub:'Quem pagou e a gente não recebeu, quem está vencido e quem vai vencer',icon:icoJ('receber')},
+  {id:'receber',label:'Cobranças e comissões',sub:'Quem pagou e a gente não recebeu, quem está vencido e quem vai vencer',icon:icoJ('receber')},
   {id:'installments',label:'Recebimentos',sub:'Entradas e parcelas de comissão, com datas de repasse',icon:icoJ('receber')},
   {id:'cobrancas',label:'Cobranças',sub:'Clientes com parcela vencida e construtoras devendo · mensagens prontas',icon:icoJ('receber')},
   {id:'entradas',label:'Entradas',sub:'Vendas assinadas sem entrada confirmada · régua de cobrança',icon:icoJ('entradas')},
@@ -1097,7 +1099,7 @@ const NAV = [
 // menu em 6 grupos: o botão do grupo abre a primeira tela dele; as outras ficam nas sub-abas (#subnav)
 const temReceber = !!window.RadarReceber;
 const GRUPOS = [
-  {id:'painel', label:'Início', views:['overview','alerts'], rot:{}, semAbas:true},
+  {id:'painel', label:'Visão executiva', views:['overview','alerts'], rot:{}, semAbas:true},
   temReceber ? {id:'receber', label:'Receber e cobrar', views:['receber','installments','entradas'], outras:['cobrancas'], rot:{receber:'Clientes', installments:'Todos os lançamentos', entradas:'Entradas'}}
     : {id:'receber', label:'Receber e cobrar', views:['installments','cobrancas','entradas'], rot:{installments:'Recebimentos', cobrancas:'Cobranças', entradas:'Entradas'}},
   {id:'vendas', label:'Vendas', views:['sales','distratos','historico'], rot:{sales:'Vendas', distratos:'Distratos', historico:'Histórico'}},
@@ -2295,7 +2297,7 @@ document.querySelectorAll('#hMode .chip').forEach(c=>c.addEventListener('click',
 document.querySelectorAll('#hChips .chip').forEach(c=>c.addEventListener('click',()=>{ histFilter=c.dataset.hp; renderHistorico(); }));
 function render(){
   renderPeriod(); renderNav();
-  if(view==='overview'){ renderKpis(); renderCharts(); renderNext(); if(window.RadarLucro) window.RadarLucro.desenhar(); if(window.RadarPainel) window.RadarPainel.desenhar(); }
+  if(view==='overview'){ renderKpis(); renderCharts(); renderNext(); if(window.RadarLucro) window.RadarLucro.desenhar(); if(window.RadarPainel) window.RadarPainel.desenhar(); if(window.FortalExecutivo) window.FortalExecutivo.desenhar(); }
   if(view==='sales') renderSales();
   if(view==='installments'){ renderInstallments(); if(window.RadarCronograma) window.RadarCronograma.desenhar(); }
   if(view==='receber'&&temReceber){ RadarReceber.desenhar(); if(window.RadarCronograma&&RadarCronograma.repintar) RadarCronograma.repintar(); }

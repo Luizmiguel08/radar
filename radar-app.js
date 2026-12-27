@@ -543,6 +543,7 @@ function mostrarGate(modo, opts){
 
 /* ---------- saída e troca de acesso ---------- */
 function limparSessao(){
+  window.FortalExecutivo?.limpar?.();
   window.RadarCaixa?.encerrarBanco?.();
   [K.codigo, K.nivel, K.cache, K.corretor, 'radar-last-access'].forEach(k => LS.del(k));
 }
