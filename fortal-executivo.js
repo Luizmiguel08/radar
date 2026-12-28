@@ -30,8 +30,10 @@ const clientDue=x=>x.tipo==='entrada'?(num(x.s.entrada)>0?num(x.s.entrada):null)
   x.ps.length&&x.ps.every(p=>num(p.valorCliente)>0)?total(x.ps,p=>p.valorCliente):null;
 
 // Um único cronograma por contrato em cada leitura. A fila de cobrança usa exatamente o mesmo cronograma.
-function snapshot(t,receber){
-  const sales=(t.vendas()||[]).filter(s=>s&&!s.excluida), schedules=new Map();
+// crm: a lista de vendas do CRM ({itens, mapa}) ou null; regras: a conta do VGV (RadarRegras ou, sem ele, só o Radar)
+function snapshot(t,receber,crm,regras){
+  const every=t.vendas()||[], sales=every.filter(s=>s&&!s.excluida), schedules=new Map(), soldBy=new Map();
+  const sold=k=>{if(!soldBy.has(k))soldBy.set(k,regras.vendido(crm,every,k).linhas);return soldBy.get(k)};
   for(const s of sales)schedules.set(s,t.motor.schedule(s));
   const mirror={vendas:()=>sales,config:()=>t.config(),hoje:()=>t.hoje(),motor:{...t.motor,schedule:s=>schedules.get(s)}};
   const {L}=receber.fila(mirror), bySale=new Map();
@@ -42,12 +44,12 @@ function snapshot(t,receber){
     bySale.get(x.s).push({...x,kind});
   }
   const records=sales.map(s=>({s,sc:schedules.get(s),cases:bySale.get(s)||[]}));
-  const names=field=>[...new Set(sales.map(s=>label(s[field])))].sort(byName);
-  return {today:t.hoje(),records,brokers:names('corretor'),builders:names('construtora')};
+  const names=field=>[...new Set([...sales,...sold('')].map(s=>label(s[field])))].sort(byName);
+  return {today:t.hoje(),records,sold,sum:regras.somarVendido,schedules,brokers:names('corretor'),builders:names('construtora')};
 }
 function group(map,name){
   name=label(name);
-  if(!map.has(name))map.set(name,{name,vgv:0,sales:0,paid:0,open:0,payout:0,late:0,lateClients:0,lateBuilders:0,pending:0,paidEntries:0});
+  if(!map.has(name))map.set(name,{name,vgv:0,sales:0,fell:0,paid:0,open:0,late:0,lateClients:0,lateBuilders:0,pending:0,paidEntries:0});
   return map.get(name);
 }
 const delayed=new Set(['entrada','parcela','atraso']);
@@ -55,11 +57,16 @@ const priority={atraso:0,entrada:1,parcela:1,semdata:2,confirmado:3,cliente:4};
 const longest=(a,b)=>(b.dias||0)-(a.dias||0)||b.emp-a.emp;
 const sortPriority=(a,b)=>priority[a.kind]-priority[b.kind]||longest(a,b);
 const latest=(a,b)=>String(b.ref||'').localeCompare(String(a.ref||''));
+// venda do CRM que não está no Radar (recusada ou por lançar): só o que a lista precisa para mostrar
+const shadow=l=>{
+  const d=l.item.dados||{},name=String(d.lead?.nome||'').trim();
+  return {id:'crm:'+l.item.crmId,cliente:name||'Sem nome no CRM',corretor:l.corretor,construtora:l.construtora,unidade:[d.bloco,d.unidade].filter(Boolean).join(' · ')};
+};
 const soonest=(a,b)=>(a.ref||'9999').localeCompare(b.ref||'9999');
 function model(data,filters={}){
   const today=data.today, current=today.slice(0,7), period=filters.period||current;
   const brokers=new Map(),builders=new Map();
-  const lists={programado:[],vendas:[],gerada:[],planejado:[],recebido:[],historico:[],aberto:[],abertoMes:[],repasse:[],pagas:[],entrada:[],parcela:[],atraso:[],confirmado:[],semdata:[],cliente:[],indefinido:[],revisar:[],residual:[]};
+  const lists={programado:[],vendas:[],gerada:[],planejado:[],recebido:[],historico:[],aberto:[],abertoMes:[],pagas:[],entrada:[],parcela:[],atraso:[],confirmado:[],semdata:[],cliente:[],indefinido:[],revisar:[],residual:[]};
   const calendar=Array.from({length:12},(_,i)=>({k:stepMonth(today,i),rows:[],sure:0,maybe:0,programado:0}));
   const base=period.slice(0,4);
   const referencia=k=>({k,vgv:0,comissao:0,pagas:0,recebido:0,previsto:0,incompletas:0,n:{vgv:0,comissao:0,pagas:0,recebido:0,previsto:0}});
@@ -72,22 +79,31 @@ function model(data,filters={}){
   }
   const limits=[30,60,90].map(days=>({days,until:stepDay(today,days-1),rows:[],sure:0,maybe:0,programado:0}));
   const addForecast=(o,x)=>{o.rows.push(x);o[x.fase]+=x.emp};
+  // VGV do mês: tudo o que foi vendido, como no CRM. A que caiu depois continua na conta, à parte
+  const soldRows=data.sold(period).filter(l=>match(l,filters)),sold=data.sum(soldRows);
+  for(const l of soldRows){
+    const s=l.venda||shadow(l),sc=l.venda?data.schedules.get(l.venda):{total:0,list:[]};
+    const ps=l.parte==='valendo'?sc.list.filter(p=>!p.pago&&num(p.comissao)>.005):[];
+    lists.vendas.push({s,sc,ps,emp:total(ps,p=>p.empresa),com:total(ps,p=>p.comissao),idx:ps[0]?.idx??sc.list[0]?.idx??0,
+      kind:'vendas',ref:iso(l.data),value:num(l.valor),part:l.parte,why:l.motivo,here:!!l.venda});
+    for(const g of [group(brokers,l.corretor),group(builders,l.construtora)]){g.vgv+=num(l.valor);g.sales++;if(l.parte==='caiu')g.fell++;}
+  }
+  // o gráfico e o ano contam do mesmo jeito
+  const soldYear=data.sold(base).filter(l=>match(l,filters));
+  for(const l of [...soldYear,...data.sold(dezembro.k).filter(l=>match(l,filters))])registrar(l.data,'vgv',l.valor);
   for(const {s,sc,cases} of data.records){
     if(!match(s,filters))continue;
     const active=!sc.distrato, pending=sc.list.filter(p=>!p.pago&&num(p.comissao)>.005);
     const rows=[group(brokers,s.corretor),group(builders,s.construtora)];
     const inc=(field,v=1)=>rows.forEach(g=>g[field]+=v);
-    const sold=iso(s.dataVenda)||iso(s.dataEntrada);
+    const soldAt=iso(s.dataVenda)||iso(s.dataEntrada);
     const paidEntry=active&&!s.semEntrada&&activeEntry(s)&&inMonth(s.dataEntrada,period,today);
     const row={s,sc,emp:total(pending,p=>p.empresa),com:total(pending,p=>p.comissao),ps:pending,idx:pending[0]?.idx??sc.list[0]?.idx??0};
     if(active){
-      registrar(sold,'vgv',s.valorImovel);registrar(sold,'comissao',sc.total);
+      registrar(soldAt,'comissao',sc.total);
       if(!s.semEntrada&&activeEntry(s))registrar(s.dataEntrada,'pagas',s.entrada);
     }
-    if(active&&inMonth(sold,period,today)){
-      lists.gerada.push({...row,kind:'gerada',ref:sold,value:num(sc.total)});
-      lists.vendas.push({...row,kind:'vendas',ref:sold,value:num(s.valorImovel)});inc('vgv',num(s.valorImovel));inc('sales');
-    }
+    if(active&&inMonth(soldAt,period,today))lists.gerada.push({...row,kind:'gerada',ref:soldAt,value:num(sc.total)});
     if(paidEntry){
       const state=cases.some(x=>x.kind==='atraso')?'Repasse atrasado':cases.some(x=>x.kind==='semdata')?'Repasse sem data':
         cases.some(x=>x.kind==='confirmado')?'Repasse no prazo':cases.some(x=>x.kind==='parcela')?'Parcela vencida':
@@ -110,9 +126,6 @@ function model(data,filters={}){
         registrar(p.dataPago,'recebido',x.emp);
         lists.historico.push({...x,kind:'recebido',ref:iso(p.dataPago)});
         if(inMonth(p.dataPago,period,today)){lists.recebido.push({...x,kind:'recebido',ref:iso(p.dataPago)});inc('paid',x.emp);}
-        if(!p.repassado&&num(p.corretor)>.005){
-          lists.repasse.push({...x,kind:'repasse',ref:iso(p.dataPago),value:num(p.corretor)});inc('payout',num(p.corretor));
-        }
         continue;
       }
       if(!active||x.com<=.005)continue;
@@ -133,22 +146,22 @@ function model(data,filters={}){
   lists.prioridades=[...lists.atraso,...lists.clientes,...lists.semdata].sort(sortPriority);
   lists.pendente=[...lists.atraso,...lists.confirmado,...lists.semdata].sort(sortPriority);
   for(const k of ['vendas','gerada','recebido','historico','pagas'])lists[k].sort(latest);
-  for(const k of ['programado','planejado','cliente','aberto','abertoMes','repasse','revisar','confirmado'])lists[k].sort(soonest);
+  for(const k of ['programado','planejado','cliente','aberto','abertoMes','revisar','confirmado'])lists[k].sort(soonest);
   for(const k of ['atraso','entrada','parcela'])lists[k].sort(longest);
   for(const k of ['semdata','indefinido'])lists[k].sort((a,b)=>b.emp-a.emp);
   for(const x of [...calendar,...limits])x.rows.sort(soonest);
   const summary={};for(const [k,xs] of Object.entries(lists))summary[k]={n:distinct(xs),lines:xs.length,emp:total(xs,emp),com:total(xs,gross),value:total(xs,x=>x.value)};
   const ages=[{key:'curto',name:'1 a 7 dias',a:1,b:7},{key:'medio',name:'8 a 30 dias',a:8,b:30},{key:'longo',name:'Mais de 30 dias',a:31,b:Infinity}];
-  const roster=map=>[...map.values()].filter(g=>g.sales||g.open||g.paid||g.payout||g.late||g.paidEntries);
-  return {today,period,current,evolucao,dezembro,summary,lists,calendar,limits,ages,brokers:roster(brokers),builders:roster(builders),paidWaiting:lists.pagas.filter(x=>x.ps.some(p=>p.clientePagou&&(root.RadarReceber?.confirmacao?.(x.s,p)??true))).length};
+  const roster=map=>[...map.values()].filter(g=>g.sales||g.open||g.paid||g.late||g.paidEntries);
+  return {today,period,current,evolucao,dezembro,summary,sold,soldYear,lists,calendar,limits,ages,brokers:roster(brokers),builders:roster(builders),paidWaiting:lists.pagas.filter(x=>x.ps.some(p=>p.clientePagou&&(root.RadarReceber?.confirmacao?.(x.s,p)??true))).length};
 }
 if(typeof module!=='undefined'&&module.exports){module.exports={snapshot,model,clientDue};return;}
 const $=id=>document.getElementById(id), role=()=>root.RadarApp?.nivel?.(), allowed=()=>['admin','time'].includes(role());
-const fresh=()=>({ind:false,serie:'vgv',period:'',broker:'',builder:'',filter:'aberto',escopo:'tudo',serieManual:false,age:'',q:'',sort:'',limit:7,analysis:false,ranking:'brokers',rankSort:'vgv',rankSearch:'',rankAll:false,projection:'30',projectionType:'all'});
+const fresh=()=>({ind:false,serie:'vgv',period:'',broker:'',builder:'',filter:'aberto',part:'',escopo:'tudo',serieManual:false,age:'',q:'',sort:'',limit:7,analysis:false,ranking:'brokers',rankSort:'vgv',rankSearch:'',rankAll:false,projection:'30',projectionType:'all'});
 let E=fresh(),data=null,M=null,visible=[],ranked=[],resume=false;
-const names={baixasSemData:'Recebidas sem data',programado:'Repasses programados',gerada:'Comissão bruta do mês',planejado:'Repasse previsto no mês',prioridades:'Prioridades',clientes:'Clientes em atraso',entrada:'Entradas vencidas',parcela:'Parcelas vencidas',pagas:'Entradas pagas',atraso:'Construtoras em atraso',confirmado:'Repasses no prazo',pendente:'Cliente pagou, falta receber',semdata:'Repasse sem data',cliente:'Vencimentos em 30 dias',vendas:'Vendas',recebido:'Recebido pela Fortal',aberto:'Comissões em aberto',abertoMes:'Em aberto no mês',historico:'Já recebido · histórico',repasse:'A repassar aos corretores',previsao:'Previsão de recebimentos',indefinido:'Comissões sem data',revisar:'Previsões a revisar',residual:'Saldo sem parcelas'};
-const choices=['baixasSemData','programado','abertoMes','historico','prioridades','gerada','planejado','clientes','entrada','parcela','pagas','atraso','confirmado','semdata','pendente','cliente','vendas','recebido','aberto','repasse','previsao','indefinido','revisar','residual'];
-const tones={gerada:'green',atraso:'red',entrada:'red',parcela:'red',semdata:'amber',confirmado:'blue',cliente:'blue',recebido:'green',repasse:'amber',pagas:'green',vendas:'blue',residual:'amber'};
+const names={baixasSemData:'Recebidas sem data',programado:'Repasses programados',gerada:'Comissão bruta do mês',planejado:'Repasse previsto no mês',prioridades:'Prioridades',clientes:'Clientes em atraso',entrada:'Entradas vencidas',parcela:'Parcelas vencidas',pagas:'Entradas pagas',atraso:'Construtoras em atraso',confirmado:'Construtoras no prazo',pendente:'Cliente pagou, falta receber',semdata:'Repasse sem data',cliente:'Vencimentos em 30 dias',vendas:'Vendas',recebido:'Recebido pela Fortal',aberto:'Comissões em aberto',abertoMes:'Em aberto no mês',historico:'Já recebido · histórico',previsao:'Previsão de recebimentos',indefinido:'Comissões sem data',revisar:'Previsões a revisar',residual:'Saldo sem parcelas'};
+const choices=['baixasSemData','programado','abertoMes','historico','prioridades','gerada','planejado','clientes','entrada','parcela','pagas','atraso','confirmado','semdata','pendente','cliente','vendas','recebido','aberto','previsao','indefinido','revisar','residual'];
+const tones={gerada:'green',atraso:'red',entrada:'red',parcela:'red',semdata:'amber',confirmado:'blue',cliente:'blue',recebido:'green',pagas:'green',vendas:'blue',residual:'amber'};
 const markup=(attr,title,cl='')=>`<button type="button" class="${cl}" ${attr}>${title}</button>`;
 const button=(action,title,cl='fx-btn')=>markup(`data-ex-route="${action}"`,title,cl);
 const chip=(k,title,cl='fx-chip')=>markup(`data-ex-filter="${k}" aria-pressed="${E.filter===k}"`,title,cl);
@@ -175,7 +188,7 @@ const nomePeriodo=k=>nomesMes[Number(k.slice(5))-1]+' de '+k.slice(0,4);
 const chaveMes=(y,i)=>y+'-'+String(i+1).padStart(2,'0');
 const percentual=(n,d)=>d?Number(n/d*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—';
 const series={
-  vgv:['VGV','Valor dos imóveis vendidos','vendas'],
+  vgv:['VGV vendido','Tudo o que foi vendido, como no CRM','vendas'],
   comissao:['Comissão bruta','Comissão gerada pelas vendas','gerada'],
   pagas:['Entradas','Valor das entradas confirmadas','pagas'],
   recebido:['Recebido','Parte da Fortal pela data de recebimento','recebido'],
@@ -288,11 +301,13 @@ function indicadores(){
   const recompor=(items)=>total(items,x=>x.com);
   const aberto={v:M.summary.aberto.com,emp:M.summary.aberto.emp,atr:M.summary.atraso.com,atrN:total(M.lists.atraso,x=>x.ps.length)};
   for(const r of M.limits)aberto['d'+r.days]=recompor(r.rows);
-  const grupos=c.indicadores(y,extrato,aberto,M.today);
-  const mes=M.evolucao.find(z=>z.k===E.period);
+  const doMes=k=>data.sum(M.soldYear.filter(l=>String(l.data).startsWith(k))).vgv;
+  const grupos=c.indicadores(y,extrato,aberto,M.today,{ano:data.sum(M.soldYear),mes:M.evolucao.map(m=>doMes(m.k))});
+  const mes=M.evolucao.find(z=>z.k===E.period),V=data.sum(M.soldYear);
+  const vendidoDe=campo=>{const g=new Map();for(const l of M.soldYear){const k=key(label(l[campo])),x=g.get(k)||{n:0,vgv:0};x.n++;x.vgv+=l.valor;g.set(k,x);}return lista=>lista.map(x=>{const v=g.get(key(x.nome));return v?{...x,n:v.n,vgv:v.vgv}:x;});};
   const item=(nome,valor,sub)=>`<div class="fi-kpi"><span>${nome}</span><strong>${valor}</strong><small>${sub}</small></div>`;
 
-  const cab=item('VGV · '+ano,br(a.vgv),count(a.n,'contrato ativo','contratos ativos'))+item('Comissão bruta',br(a.com),a.vgv?percentual(a.com,a.vgv)+' do VGV':'Sem VGV no ano')+
+  const cab=item('VGV vendido · '+ano,br(V.vgv),count(V.n,'venda','vendas')+(V.n>V.partes.valendo.n?' · valendo '+br(V.partes.valendo.vgv):''))+item('Comissão bruta',br(a.com),a.vgv?percentual(a.com,a.vgv)+' do que está valendo':'Sem VGV no ano')+
     item('Parte da Fortal',br(a.emp),'Após divisão com a equipe')+item('Ticket médio',a.n?br(a.vgv/a.n):'—',count(a.dn,'distrato','distratos')+' no ano');
   const atr=M.summary.atraso,pend=M.summary.pendente;
   const pos=(k,n,v,d,t)=>`<section class="fx-tile fx-${t}">${markup(`data-fx-detalhe="${k}"`,`<span class="fx-tag">${n} ${arrow}</span><strong>${v}</strong><small>${d}</small>`,'fx-card')}</section>`;
@@ -320,7 +335,7 @@ function indicadores(){
     ${pos('atraso','Repasse em atraso',br(atr.emp),M.summary.aberto.emp?percentual(atr.emp,M.summary.aberto.emp)+' do saldo em aberto':'Sem saldo em aberto','red')}
     ${pos('previsao','Próximos 30 dias',br(somaPrevisao(M.limits[0])),'Inclui valores condicionais','amber')}
     </div>
-    <div class="fi-grid">${rankingAnual(y.cor,'Corretores · '+ano,'broker')}${rankingAnual(y.proj,'Construtoras · '+ano,'builder')}</div>
+    <div class="fi-grid">${rankingAnual(vendidoDe('corretor')(y.cor),'Corretores · '+ano,'broker')}${rankingAnual(vendidoDe('construtora')(y.proj),'Construtoras · '+ano,'builder')}</div>
     <div class="fi-title fi-asof"><div><h2>Indicadores de ${ano}</h2><span class="fx-muted">Selecione um indicador para conferir o cálculo. ${esc(folga)}</span></div></div>
     <div class="fi-grid fi-fact-grid">${paineis||'<div class="fx-panel fi-panel">Sem indicadores anuais para esta seleção.</div>'}</div>`;
 }
@@ -328,25 +343,30 @@ function indicadores(){
 function metric(k,t,v,n){
   return chip(k,`<span>${t} ${arrow}</span><strong>${moneyText(v)}</strong><small>${n}</small>`,'fx-metric');
 }
+const parts={valendo:'Valendo',caiu:'Caíram',falta:'Falta lançar'};
+function soldTile(month){
+  const S=M.sold,P=S.partes,note=count(S.n,'venda','vendas')+(S.n&&S.crm.n===S.n?', igual ao CRM':'');
+  const cell=k=>P[k].n?markup(`data-ex-part="${k}" aria-pressed="${E.filter==='vendas'&&E.part===k}"`,`<span>${parts[k]}</span><b>${br(P[k].vgv)}</b><small>${count(P[k].n,'venda','vendas')}</small>`,'fx-part'):'';
+  return `<div class="fx-sold">${metric('vendas','VGV vendido · '+month,S.vgv,note)}${P.caiu.n||P.falta.n?`<div class="fx-parts">${Object.keys(parts).map(cell).join('')}</div>`:''}</div>`;
+}
 function kpis(){
   const c=M.summary,month=monthLabel(E.period);
-  const m=metric('vendas','VGV · '+month,c.vendas.value,contracts(c.vendas.n))+
+  const m=soldTile(month)+
     metric('recebido','Recebido · '+month,c.recebido.emp,'Parte da Fortal')+
-    metric('aberto','Em aberto · geral',c.aberto.emp,'Parte da Fortal · '+contracts(c.aberto.n))+
-    metric('repasse','A repassar à equipe',c.repasse.value,contracts(c.repasse.n)+' com saldo');
+    metric('aberto','Em aberto · geral',c.aberto.emp,'Parte da Fortal · '+contracts(c.aberto.n));
   const card=(k,color,title,v,d)=>chip(k,`<span class="fx-tag">${title}${arrow}</span><strong>${v}</strong><small>${d}</small>`,'fx-card fx-'+color);
   const unpaid=card('clientes','red','Clientes em atraso',contracts(c.clientes.n),br(c.clientes.emp)+' em comissão Fortal');
-  const paid=card('pagas','green','Entradas pagas · '+month,contracts(c.pagas.n),count(M.paidWaiting,'aguarda repasse','aguardam repasse'));
+  const paid=card('pagas','green','Entradas pagas · '+month,contracts(c.pagas.n),count(M.paidWaiting,'aguarda a construtora','aguardam a construtora'));
   const missing=M.lists.pagas.filter(x=>x.value==null).length;
   const entryTotal=missing&&missing===c.pagas.lines?'Valor a conferir':(missing?'Parcial · ':'')+moneyText(c.pagas.value)+(missing?'':' de entrada');
   const overdue=card('atraso','red','Construtoras em atraso',moneyText(c.atraso.emp),contracts(c.atraso.n)+' · parte Fortal');
-  const coming=card('confirmado','blue','Repasses no prazo',moneyText(c.confirmado.emp),contracts(c.confirmado.n)+' · parte Fortal');
-  return `<div class="fx-strip">${m}</div>
+  const coming=card('confirmado','blue','Construtoras no prazo',moneyText(c.confirmado.emp),contracts(c.confirmado.n)+' · parte Fortal');
+  return `<div class="fx-strip fx-vendido">${m}</div>
   <div class="fx-cards">
     <section class="fx-tile fx-red">${unpaid}<div class="fx-split">${chip('entrada',count(c.entrada.n,'entrada','entradas'))}${chip('parcela',count(c.parcela.lines?total(M.lists.parcela,x=>x.ps.length):0,'parcela','parcelas'))}</div></section>
     <section class="fx-tile fx-green">${paid}<div class="fx-under">${entryTotal}</div></section>
-    <section class="fx-tile fx-red">${overdue}<div class="fx-under">${c.atraso.lines?'Maior atraso · '+count(M.lists.atraso[0].dias,'dia','dias'):'Sem atrasos de repasse'}</div></section>
-    <section class="fx-tile fx-blue">${coming}<div class="fx-under">${c.confirmado.lines?'Próximo em '+date(M.lists.confirmado[0].ref):'Sem repasses agendados'}</div></section>
+    <section class="fx-tile fx-red">${overdue}<div class="fx-under">${c.atraso.lines?'Maior atraso · '+count(M.lists.atraso[0].dias,'dia','dias'):'Nenhuma em atraso'}</div></section>
+    <section class="fx-tile fx-blue">${coming}<div class="fx-under">${c.confirmado.lines?'Próximo em '+date(M.lists.confirmado[0].ref):'Nada agendado'}</div></section>
   </div>`;
 }
 function carteira(){
@@ -372,27 +392,31 @@ function queueHeader(){
   const ageFilter=['prioridades','atraso','clientes','entrada','parcela'].includes(E.filter);
   return carteira()+`<div class="fx-headrow"><div><h2>${esc(names[E.filter])}${['vendas','pagas','recebido','gerada','planejado','abertoMes'].includes(E.filter)?' · '+monthLabel(E.period):E.filter==='previsao'?' · '+forecastLabel():''}</h2>
     <span class="fx-muted" role="status" id="fxResultCount"></span></div>${button('falta','Cobranças ›','fx-link')}</div>
-    <div class="fx-tabs">${quick.map(([k,t])=>chip(k,t+` <b>${s[k].n}</b>`)).join('')}</div>
+    <div class="fx-tabs">${E.filter==='vendas'?partTabs():quick.map(([k,t])=>chip(k,t+` <b>${s[k].n}</b>`)).join('')}</div>
     <div class="fx-tools"><input id="fxSearch" type="search" value="${esc(E.q)}" placeholder="Buscar na lista" aria-label="Buscar na lista">
     <select id="fxKind" aria-label="Escolher lista">${more}</select>
     ${ageFilter?`<select class="fx-small" id="fxAge" aria-label="Dias de atraso">${opt('','Atraso',E.age)}${M.ages.map(a=>opt(a.key,a.name,E.age)).join('')}</select>`:''}
     <select class="fx-small" id="fxOrder" aria-label="Ordenar a fila">${[['','Ordem'],['valor','Maior valor'],['cedo','Mais antigo'],['nome','Nome']].map(([k,t])=>opt(k,t,E.sort)).join('')}</select></div>`;
 }
+function partTabs(){
+  const P=M.sold.partes,tab=(k,t,n)=>markup(`data-ex-part="${k}" aria-pressed="${E.part===k}"`,t+` <b>${n}</b>`,'fx-chip');
+  return tab('','Todas',M.sold.n)+Object.keys(parts).filter(k=>P[k].n).map(k=>tab(k,parts[k],P[k].n)).join('');
+}
 function queueRows(){
   const age=M.ages.find(a=>a.key===E.age),q=key(E.q);
   const src=E.filter==='previsao'?forecastRows():M.lists[E.filter];
-  const xs=src.filter(x=>(!age||delayed.has(x.kind)&&x.dias>=age.a&&x.dias<=age.b)&&(!q||
+  const xs=src.filter(x=>(E.filter!=='vendas'||!E.part||x.part===E.part)&&(!age||delayed.has(x.kind)&&x.dias>=age.a&&x.dias<=age.b)&&(!q||
     key([x.s.cliente,x.s.corretor,x.s.construtora,x.s.empreendimento,x.s.unidade].join(' ')).includes(q)));
   if(E.sort==='valor')xs.sort((a,b)=>num(b.value??b.emp)-num(a.value??a.emp));
   if(E.sort==='nome')xs.sort((a,b)=>byName(label(a.s.cliente),label(b.s.cliente)));
   if(E.sort==='cedo')xs.sort(soonest);
   visible=xs.slice(0,E.limit);
-  const special=['vendas','gerada','pagas','repasse','residual'].includes(E.filter);
-  const totalLabel=special?{gerada:'Comissão bruta',vendas:'VGV',pagas:'Entradas informadas',repasse:'A repassar',residual:'Saldo bruto'}[E.filter]:'Parte Fortal';
+  const special=['vendas','gerada','pagas','residual'].includes(E.filter);
+  const totalLabel=special?{gerada:'Comissão bruta',vendas:'VGV',pagas:'Entradas informadas',residual:'Saldo bruto'}[E.filter]:'Parte Fortal';
   const amount=total(xs,special?x=>x.value:emp);
   const amountLabel=E.filter==='pagas'&&xs.length&&xs.every(x=>x.value==null)?'Valores a conferir':totalLabel+' '+br(amount);
   const sub=$('fxResultCount');
-  if(sub)sub.textContent=contractCount(xs)+' · '+amountLabel+(E.filter==='previsao'&&E.projectionType!=='all'?(E.projectionType==='sure'?' · cliente pagou':E.projectionType==='programado'?' · programado pela construtora':' · condicional'):'');
+  if(sub)sub.textContent=(E.filter==='vendas'?count(xs.length,'venda','vendas'):contractCount(xs))+' · '+amountLabel+(E.filter==='previsao'&&E.projectionType!=='all'?(E.projectionType==='sure'?' · cliente pagou':E.projectionType==='programado'?' · programado pela construtora':' · condicional'):'');
   const more=xs.length>visible.length?markup('data-ex-more','Mostrar mais ('+(xs.length-visible.length)+')','fx-link'):'';
   const semRegistro=['vendas','recebido','pagas','gerada','planejado','abertoMes'].includes(E.filter)?'Sem registros em '+nomePeriodo(E.period).toLowerCase()+' para esta seleção.':'Nenhum registro nesta seleção.';
   const none=`<div class="fx-empty">${q||age?'Nenhum resultado para estes filtros.':semRegistro} ${q||age?button('resetSearch','Limpar busca','fx-link'):''}</div>`;
@@ -410,10 +434,15 @@ function line(x,i){
   if(k==='semdata'){text=x.grupo==='financ'?'Financiamento':'Pedir cronograma';note=x.pagou?'Cliente pagou em '+dm(x.pagou):'Data a definir';detail='Bruta '+br(x.com);}
   if(k==='confirmado'){text='No prazo';note=x.ref===M.today?'Repasse hoje':'Até '+date(x.ref);detail='Bruta '+br(x.com);}
   if(k==='gerada'){text='Comissão gerada';detail='VGV '+br(s.valorImovel);}
-  if(k==='vendas'){text='Venda ativa';detail='Comissão '+br(x.sc.total);}
+  if(k==='vendas'){
+    const state={ativa:['Valendo','blue'],distrato:['Distrato','red'],recusada:['Recusada','red'],excluida:['Apagada do Radar','red']}[x.why]||['Falta lançar','amber'];
+    const got=total(x.sc.list,p=>p.pago?p.comissao:0);
+    [text,color]=state;note='Venda em '+dm(x.ref);
+    detail=x.part==='valendo'?(Math.abs(num(s.valorImovel)-x.value)>.005?'No Radar '+br(s.valorImovel):'Comissão '+br(x.sc.total)):
+      x.why==='distrato'?(got>.005?'Recebido '+br(got):'Sem comissão'):x.why==='recusada'?'Não entrou no Radar':x.why==='lancar'?'Na fila do CRM':x.why==='fora'?'Saiu da fila do CRM':'';
+  }
   if(k==='pagas'){text=x.state;color=x.state.includes('atrasado')||x.state.includes('vencida')?'red':x.state.includes('sem data')?'amber':x.state.includes('recebida')?'green':'blue';note='Entrada em '+dm(x.ref);detail='Em aberto '+br(x.emp);}
   if(k==='recebido'){text='Recebido';if(!x.ref)note='Baixa sem data';detail='Bruta '+br(x.com);}
-  if(k==='repasse'){text='A repassar';note=x.ref?'Recebido em '+dm(x.ref):'Recebido sem data';detail='Parte do corretor';}
   if(k==='residual'){text='Rever parcelas';note='Sem cronograma';detail='Valor bruto';}
   if(k==='aberto'){
     const late=x.ref&&x.ref<M.today;
@@ -434,7 +463,7 @@ function line(x,i){
 const initials=name=>name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
 function rankingHead(){
   const agent=E.ranking==='brokers';
-  const sorts=agent?[['vgv','VGV do mês'],['late','Atrasos'],['payout','A repassar'],['paid','Recebido'],['open','Em aberto']]:
+  const sorts=agent?[['vgv','VGV do mês'],['late','Atrasos'],['paid','Recebido'],['open','Em aberto']]:
     [['lateBuilders','Repasse atrasado'],['lateClients','Clientes em atraso'],['open','Em aberto'],['vgv','VGV do mês'],['paid','Recebido']];
   return `<div class="fx-rank-tabs" role="group" aria-label="Visão da carteira">${['brokers','builders'].map((k,i)=>markup(`data-ex-list="${k}" aria-pressed="${E.ranking===k}"`,i?'Construtoras':'Corretores')).join('')}</div>
     <div class="fx-rank-tools"><input id="fxRankSearch" type="search" aria-label="Pesquisar na carteira" placeholder="${agent?'Buscar corretor':'Buscar construtora'}" value="${esc(E.rankSearch)}">
@@ -447,9 +476,9 @@ function rankingRows(){
   ranked=E.rankAll?all:all.slice(0,6);
   const rows=ranked.map((x,i)=>{
     const amount=field==='late'||field==='lateClients'?contracts(x[field]):compact(x[field]);
-    const desc=agent?count(x.sales,'venda','vendas')+' · '+count(x.late,'contrato em atraso','contratos em atraso'):
+    const desc=agent?count(x.sales,'venda','vendas')+(x.fell?' · '+count(x.fell,'caiu','caíram'):''):
       count(x.lateClients,'contrato com cliente em atraso','contratos com cliente em atraso')+' · '+compact(x.open)+' em aberto';
-    const hint=agent?'A repassar '+br(x.payout):'Repasse atrasado '+br(x.lateBuilders);
+    const hint=agent?count(x.late,'contrato em atraso','contratos em atraso'):'Repasse atrasado '+br(x.lateBuilders);
     return markup(`data-ex-actor="${i}" aria-pressed="${picked===x.name}"`,
       `<span class="fx-avatar" aria-hidden="true">${esc(initials(x.name))}</span><span class="fx-rankname"><b>${esc(x.name)}</b><small>${desc}</small><small>${hint}</small></span>
       <span class="fx-rankvalue"><b>${amount}</b><span class="fx-progress"><i style="width:${Math.max(0,x[field])/max*100}%"></i></span></span>${arrow}`,'fx-rank');
@@ -488,7 +517,7 @@ function compose(){
       <section class="fx-panel fx-queue" id="fxQueue" tabindex="-1"><div id="fxQueueHead">${queueHeader()}</div><div id="fxQueueRows"></div></section>
       <section class="fx-panel fx-roster" id="fxTeam"><div id="fxRankHead">${rankingHead()}</div><div id="fxRankRows">${rankingRows()}</div></section>
     </div><section class="fx-panel fx-future" id="fxForecast">${forecast()}</section>
-    <div class="fx-info">O mês selecionado vale para vendas, entradas pagas, recebimentos e repasses com previsão nesse mês. As pendências e a previsão usam a posição de hoje. A parte da Fortal já desconta a participação do corretor e ainda não desconta impostos ou despesas. Baixas sem data entram apenas no histórico.</div></div>`;
+    <div class="fx-info">O VGV do mês é tudo o que foi vendido, como no CRM: a venda que caiu continua na conta, à parte. O mês selecionado vale para vendas, entradas pagas, recebimentos e repasses com previsão nesse mês. As pendências e a previsão usam a posição de hoje. A parte da Fortal já desconta a participação do corretor e ainda não desconta impostos ou despesas. Baixas sem data entram apenas no histórico.</div></div>`;
   $('fxQueueRows').innerHTML=queueRows();setAnalysis(E.analysis,true);
 }
 function setAnalysis(on,refresh=false){
@@ -509,23 +538,29 @@ function updateQueue(){
   $('fxQueueHead').innerHTML=queueHeader();
   $('fxQueueRows').innerHTML=queueRows();
   document.querySelectorAll('#fortalExecutivo [data-ex-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.exFilter===E.filter)));
+  document.querySelectorAll('#fortalExecutivo [data-ex-part]').forEach(b=>b.setAttribute('aria-pressed',String(E.filter==='vendas'&&b.dataset.exPart===E.part)));
 }
-function select(k,go=false){
+function select(k,go=false,part=''){
   if(!choices.includes(k))return;
   if(['aberto','historico','baixasSemData'].includes(k))E.escopo='tudo';
   if(['abertoMes','recebido','pagas','vendas','gerada','planejado'].includes(k))E.escopo='mes';
   E.serieManual=Object.values(series).some(z=>z[2]===k)&&series[E.serie][2]===k;
-  Object.assign(E,{filter:k,q:'',limit:7,age:'',sort:''});
+  Object.assign(E,{filter:k,part,q:'',limit:7,age:'',sort:''});
   if(k!=='previsao')E.projectionType='all';
   updateQueue();
   if(go){$('fxQueue').focus({preventScroll:true});jump($('fxQueue'));}
 }
 function filterModel(){
-  M=model(data,E);E.limit=7;E.rankSearch='';E.rankAll=false;E.q='';E.age='';E.sort='';
+  M=model(data,E);E.part='';E.limit=7;E.rankSearch='';E.rankAll=false;E.q='';E.age='';E.sort='';
   compose();
 }
 function openLine(x,i){
   if(!x)return;
+  if(x.kind==='vendas'&&(!x.here||!x.sc.list.length)){ // sem parcela para mostrar: a do CRM abre a fila e o distrato abre a venda
+    if(role()!=='admin')return;
+    if(x.here)root.RadarTelas.acoes.abrirVenda(x.s.id);else root.RadarApp.abrirCrm();
+    return;
+  }
   if(x.lista){
     resume=true;
     root.RadarReceber.abrir(x.lista,'',{kind:x.kind,grupo:x.grupo,tipo:x.tipo,id:x.s.id,ref:x.ref,selected:x.k,executivo:true});
@@ -576,6 +611,7 @@ function bind(el){
       if(!x)return;const nome=label(x.s[campo]);E[k]=E[k]===nome?'':nome;filterModel();window.scrollTo({top:0});return;
     }
     if('exAnalysis' in d){setAnalysis(!E.analysis);return;}
+    if('exPart' in d){E.serie='vgv';$('fxTrend').outerHTML=grafico();select('vendas',!b.closest('#fxQueue'),d.exPart);return;}
     if('exFilter' in d){
       const tipo=Object.keys(series).find(k=>series[k][2]===d.exFilter);
       if(tipo){E.serie=tipo;$('fxTrend').outerHTML=grafico();}
@@ -593,7 +629,7 @@ function bind(el){
       const x=ranked[+d.exActor];if(!x)return;
       const k=E.ranking==='brokers'?'broker':'builder';E[k]=E[k]===x.name?'':x.name;
       E.serieManual=false;
-      E.filter=E[k]?(x.late?'prioridades':x.open?'aberto':x.payout?'repasse':x.paid?'recebido':'vendas'):'prioridades';
+      E.filter=E[k]?(x.late?'prioridades':x.open?'aberto':x.paid?'recebido':'vendas'):'prioridades';
       filterModel();el.scrollIntoView({block:'start'});return;
     }
     if('exMonth' in d||'exRange' in d){
@@ -634,6 +670,8 @@ function clear(){
 root.addEventListener('radar-resultado',()=>{
   if(M&&E.ind&&allowed()&&document.body.dataset.tela==='overview')compose();
 });
+// chegou venda do CRM ou a lista dele: o VGV do mês muda na hora
+root.addEventListener('radar-crm',()=>{if(document.body.dataset.tela==='overview'&&$('fortalExecutivo'))root.FortalExecutivo.desenhar();});
 root.FortalExecutivo={
   desenhar(){
     const sec=$('sec-overview');if(!sec)return;
@@ -642,7 +680,7 @@ root.FortalExecutivo={
       const input=document.activeElement;
       const focus=input&&$('fortalExecutivo')?.contains(input)&&input.id?input.id:null;
       const offset=focus&&input.type==='search'?input.selectionStart:null;
-      data=snapshot(root.RadarTelas,root.RadarReceber);
+      data=snapshot(root.RadarTelas,root.RadarReceber,root.RadarApp?.vgv?.()||null,root.RadarTelas.contaVgv());
       if(!E.period||E.period===M?.current)E.period=data.today.slice(0,7);
       if(E.broker&&!data.brokers.includes(E.broker))E.broker='';
       if(E.builder&&!data.builders.includes(E.builder))E.builder='';

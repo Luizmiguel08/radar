@@ -18,10 +18,13 @@ function pagina(id,lista,render){
   el.onclick=e=>{const b=e.target.closest('[data-passo]');if(!b)return;pag[id]+=Number(b.dataset.passo);render();el.parentNode.scrollIntoView({block:'start'});};
   return lista.slice(start,start+TAM);
 }
-function resumo(rows,un,vgv,com,di,extra){
+// o que não está valendo: caiu depois ou ainda falta lançar
+const fora=(caiu,falta)=>[caiu?caiu+(caiu===1?' caiu':' caíram'):'',falta?falta+(falta===1?' falta lançar':' faltam lançar'):''].filter(Boolean).join(' · ');
+// vend: o que foi vendido, igual ao CRM (só sem busca nem situação escolhida)
+function resumo(rows,un,vgv,com,di,extra,vend){
   const total=soma(rows,x=>x.sc.recebido),pendente=soma(rows,x=>x.sc.pendente+Math.max(0,x.sc.restante||0)),atraso=rows.filter(x=>x.sc.list.some(p=>p.etapa==='atraso')).length;
-  $('salesSum').innerHTML=`<div class="fg-kpis">${card('Vendas ativas',rows.length,un+(un===1?' unidade':' unidades')+' · '+di+(di===1?' distrato':' distratos'))}
-    ${card('VGV',moeda(vgv),'Valor dos imóveis','ouro')}${card('Comissão bruta',moeda(com),moeda(total)+' recebidos','verde')}
+  $('salesSum').innerHTML=`<div class="fg-kpis">${vend?card('Vendas',vend.n,['Valendo '+vend.partes.valendo.n,fora(vend.partes.caiu.n,vend.partes.falta.n)].filter(Boolean).join(' · ')):card('Vendas ativas',rows.length,un+(un===1?' unidade':' unidades')+' · '+di+(di===1?' distrato':' distratos'))}
+    ${vend?card('VGV vendido',moeda(vend.vgv),vend.n>vend.partes.valendo.n?'Valendo '+moeda(vend.partes.valendo.vgv):'Valor dos imóveis','ouro'):card('VGV',moeda(vgv),'Valor dos imóveis','ouro')}${card('Comissão bruta',moeda(com),moeda(total)+' recebidos','verde')}
     ${card('A receber',moeda(pendente),atraso?atraso+(atraso===1?' venda com atraso':' vendas com atraso'):'Sem repasse atrasado',atraso?'vermelho':'azul')}</div>${extra||''}`;
 }
 const conferirRepasse=p=>p.etapa==='programado'&&(!p.dataRecebimento||p.dataRecebimento<window.RadarTelas?.hoje?.());
@@ -66,20 +69,20 @@ function vendas(rows,filtro,render){
 }
 function equipe(rows,periodo,variacao){
   const painel=$('fgEquipe'),lista=$('tblBrokers'),total=soma(rows,x=>x.cur.bruta);
-  painel.innerHTML=`<div class="fg-kpis">${card('Corretores com venda',rows.filter(r=>r.vendas>r.dist).length,soma(rows,r=>r.vendas-r.dist)+' unidades ativas')}
-    ${card('VGV da equipe',moeda(soma(rows,r=>r.vgv)),periodo,'ouro')}${card('Comissão bruta',moeda(total),'Pelas datas do cliente','verde')}
+  painel.innerHTML=`<div class="fg-kpis">${card('Corretores com venda',rows.filter(r=>r.vendas>0).length,soma(rows,r=>r.vendas)+' vendas no período')}
+    ${card('VGV vendido',moeda(soma(rows,r=>r.vgv)),periodo+(soma(rows,r=>r.vgv-r.vale)>.005?' · valendo '+moeda(soma(rows,r=>r.vale)):''),'ouro')}${card('Comissão bruta',moeda(total),'Pelas datas do cliente','verde')}
     ${card('A receber',moeda(soma(rows,r=>r.pend)),'Todo o histórico · '+soma(rows,r=>r.late)+' em atraso','azul')}</div>`;
   const pesquisar=$('fgFind'),f=$('fgFiltro');
   pesquisar.value=busca;f.value=foco;
   function montar(){
-    const filtrados=rows.filter(x=>limpar(x.c.nome).includes(limpar(busca))&&(!foco||foco==='atraso'&&x.late>0||foco==='pend'&&x.pend>0||foco==='vendas'&&x.vendas>x.dist));
+    const filtrados=rows.filter(x=>limpar(x.c.nome).includes(limpar(busca))&&(!foco||foco==='atraso'&&x.late>0||foco==='pend'&&x.pend>0||foco==='vendas'&&x.vendas>0));
     const grupo=pagina('brokers',filtrados,montar);
     const abertas=new Set([...lista.querySelectorAll('details[data-equipe-fg][open]')].map(d=>d.dataset.equipeFg));
     lista.innerHTML=grupo.length?`<tbody>${grupo.map((r,i)=>{
       const n=r.c.nome,meta=r.meta||0,per=meta>0?Math.round(r.cur.bruta*100/meta):0;
       return `<tr><td><details class="fg-row" data-equipe-fg="${h(n)}" ${abertas.has(n)?"open":""}><summary>
-        <div class="fg-id"><b>${h(n)}</b><small>${r.vendas-r.dist} ${r.vendas-r.dist===1?'ativa':'ativas'} · ${r.dist} ${r.dist===1?'distrato':'distratos'}</small></div>
-        ${campo('VGV',moeda(r.vgv))}${campo('Comissão bruta',moeda(r.cur.bruta))}${campo('A receber · histórico',moeda(r.pend))}
+        <div class="fg-id"><b>${h(n)}</b><small>${[r.vendas+(r.vendas===1?' venda':' vendas'),fora(r.dist,r.falta)].filter(Boolean).join(' · ')}</small></div>
+        ${campo('VGV vendido',moeda(r.vgv))}${campo('Comissão bruta',moeda(r.cur.bruta))}${campo('A receber · histórico',moeda(r.pend))}
         <span class="tag ${r.late?'crit':r.pend?'info':'ok'}">${r.late?r.late+' em atraso':r.pend?'No prazo ou a conferir':'Sem saldo'}</span>
         </summary><div class="fg-more">
         ${campo('Parte da Fortal',moeda(r.cur.liq))}${campo('Parte do corretor',moeda(r.cur.corr))}${campo('Participação na comissão',total?(100*r.cur.bruta/total).toFixed(1).replace('.',',')+'%':'—')}

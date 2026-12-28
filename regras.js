@@ -186,5 +186,38 @@ function contra(itens, vendas, mes){
   return {mes, crm: {n: nC, vgv: cent(vC)}, radar: {n: nR, vgv: cent(vR)}, dif: cent(vC - vR), grupos: Object.values(G).filter(g => g.n)};
 }
 
-window.RadarRegras = {JEITOS, ATO_MIN, nz, nomeLimpo, ficha, jeitoDaVenda, pctUsadas, pctSugerida, acharProjeto, lerCronograma, iguais, maisMeses, projetoDe, conferir, contra};
+/* ---------- o que foi vendido (VGV) ----------
+   Regra do Luiz (26 e 27/12): o VGV é tudo o que foi vendido, igual ao CRM. Quem caiu depois continua na conta, à parte.
+   A venda que está no CRM vale a data e o valor de lá; a que só existe aqui (antes do CRM, ou feita à mão), os daqui.
+   crm: {itens, mapa} com a lista inteira do CRM, ou null. quando: começo da data, '2026-12' para o mês e '2026' para o ano */
+function vendido(crm, vendas, quando){
+  const itens = (crm && crm.itens) || [], mapa = (crm && crm.mapa) || {}, no = d => String(d || '').slice(0, quando.length) === quando;
+  const porId = new Map((vendas || []).filter(Boolean).map(s => [s.id, s])), vistas = new Set(), linhas = [];
+  const quem = nome => (mapa.corretor && mapa.corretor[nome]) || nome || '';
+  // a obra das que não estão no Radar: a de mesmo nome daqui ou a que o projeto do CRM já virou em duas vendas ou mais. Uma vez só pode ter sido engano de cadastro
+  const obras = new Map(), virou = new Map(); for(const s of porId.values()){ if(s.excluida || !s.construtora) continue; obras.set(nz(s.construtora), s.construtora); const p = s.origemCrm && nz(s.origemCrm.projeto); if(p){ if(!virou.has(p)) virou.set(p, new Map()); const m = virou.get(p); m.set(s.construtora, (m.get(s.construtora) || 0) + 1); } }
+  const obra = nome => { const p = nz(nome), mais = [...(virou.get(p) || [])].sort((a, b) => b[1] - a[1])[0]; return obras.get(p) || (mais && mais[1] > 1 ? mais[0] : nome); };
+  for(const it of itens){
+    const d = it.dados || {}, s = it.vendaId ? porId.get(it.vendaId) : null, caiu = !!s && s.statusContrato === 'distrato';
+    if(d.cancelamento || d.contaNoVgv === false || (d.status || 'ativa') !== 'ativa'){ if(s && caiu) vistas.add(s.id); continue; } // cancelada lá: só fica na conta se ainda estiver ativa aqui
+    if(s) vistas.add(s.id);
+    if(!no(d.dataDaVenda)) continue;
+    const motivo = it.status === 'recusada' ? 'recusada' : caiu ? 'distrato' : it.status === 'pendente' ? 'lancar' : it.status === 'fora' ? 'fora' : !s || s.excluida ? 'excluida' : 'ativa';
+    linhas.push({parte: motivo === 'ativa' ? 'valendo' : motivo === 'lancar' || motivo === 'fora' ? 'falta' : 'caiu', motivo, item: it, venda: s && !s.excluida ? s : null, data: d.dataDaVenda, valor: num(d.valorCents) / 100,
+      corretor: s ? s.corretor : quem(d.corretor && d.corretor.nome), construtora: s ? s.construtora : obra(projetoDe(d))});
+  }
+  for(const s of porId.values()){
+    const data = s.dataVenda || s.dataEntrada; if(s.excluida || vistas.has(s.id) || !no(data)) continue;
+    const caiu = s.statusContrato === 'distrato'; linhas.push({parte: caiu ? 'caiu' : 'valendo', motivo: caiu ? 'distrato' : 'ativa', item: null, venda: s, data, valor: num(s.valorImovel), corretor: s.corretor, construtora: s.construtora});
+  }
+  return {quando, linhas, ...somarVendido(linhas)};
+}
+// a soma de um grupo de linhas: o total, as três partes e quanto delas está no CRM (para dizer se é igual ao de lá)
+function somarVendido(linhas){
+  const zero = () => ({n: 0, vgv: 0}), r = {n: 0, vgv: 0, partes: {valendo: zero(), caiu: zero(), falta: zero()}, crm: zero()}, por = (o, v) => { o.n++; o.vgv = cent(o.vgv + v); };
+  for(const l of linhas){ por(r, l.valor); por(r.partes[l.parte], l.valor); if(l.item) por(r.crm, l.valor); }
+  return r;
+}
+
+window.RadarRegras = {JEITOS, ATO_MIN, nz, nomeLimpo, ficha, jeitoDaVenda, pctUsadas, pctSugerida, acharProjeto, lerCronograma, iguais, maisMeses, projetoDe, conferir, contra, vendido, somarVendido};
 })();

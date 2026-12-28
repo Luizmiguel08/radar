@@ -937,7 +937,7 @@ function adiantarCorretor(id){
   const nome = s.corretor ? esc(s.corretor) : 'o corretor';
   const rot = p => p.idx === 0 && !p.semEntrada ? 'Entrada' : p.tipo;
   dialogo(`<h2 id="rcAdiTit">Adiantar a parte do corretor</h2>`
-    + `<p>A Fortal paga agora a ${nome} a parte dele de ${pl(L.length, 'parcela', 'parcelas')} que a construtora ainda não pagou. No extrato dele, elas aparecem como adiantamento. Quando a construtora pagar, não há repasse a fazer: a parte dele fica na Fortal.</p>`
+    + `<p>A Fortal paga agora a ${nome} a parte dele de ${pl(L.length, 'parcela', 'parcelas')} que a construtora ainda não pagou. No extrato dele, elas aparecem como adiantamento. Quando a construtora pagar, a parte dele fica na Fortal.</p>`
     + `<ul class="rc-adi-lista">${L.map(p => `<li><span>${esc(rot(p))}${p.dataRecebimento ? ` · prevista para ${dmy(p.dataRecebimento)}` : ''}</span><b>${R2(p.corretor)}</b></li>`).join('')}<li class="tot"><span>Total para ${nome}</span><b>${R2(tot)}</b></li></ul>`
     + `<label class="rc-adi-data">Data do adiantamento<input type="date" data-dia value="${D.hoje}" aria-label="Data do adiantamento"></label>`
     + `<div class="bts"><button type="button" class="btn sm ghost" data-dlg-nao>Cancelar</button><button type="button" class="btn sm primary" data-dlg-sim>Adiantar ${R2(tot)}</button></div>`,
@@ -958,7 +958,7 @@ function desfazerAdiantamento(id){
   const tot = L.reduce((a, p) => a + p.corretor, 0);
   const nome = s.corretor ? esc(s.corretor) : 'do corretor';
   dialogo(`<h2 id="rcAdiTit">Desfazer o adiantamento?</h2>`
-    + `<p>${R2(tot)} de ${pl(L.length, 'parcela', 'parcelas')} voltam a aparecer como a receber no extrato de ${nome}. O que a construtora já pagou continua como repassado.</p>`
+    + `<p>${R2(tot)} de ${pl(L.length, 'parcela', 'parcelas')} voltam a aparecer como a receber no extrato de ${nome}. O que a construtora já pagou continua como pago.</p>`
     + `<div class="bts"><button type="button" class="btn sm ghost" data-dlg-nao>Cancelar</button><button type="button" class="btn sm primary" data-dlg-sim>Desfazer adiantamento</button></div>`,
   '[data-dlg-nao]', () => {
     const a = t.acoes;
@@ -1030,7 +1030,7 @@ function painel(D){
     else dl.push(['Entrada do cliente', `${R2(p.valorCliente)} · ${it.b === 'aguardando' ? (it.idade > 0 ? `venceu ${dmy(it.venc)}, há ${pl(it.idade, 'dia', 'dias')}` : `vence ${dmy(it.venc)}`) : 'paga'}`]);
     if(!prog) dl.push([p.boleto ? 'Prazo da pagadoria' : 'Prazo da construtora', `${p.dataRecebimento ? dmy(p.dataRecebimento) : 'sem data'}${it.b === 'atrasado' ? ` · atrasado há ${pl(it.idade, 'dia', 'dias')}` : ''}`]);
     if(p.pago) dl.push(['Recebido em', dmy(p.dataPago || p.dataCaixa)]);
-    dl.push(['Divisão', v.ceo || !p.corretor ? 'fica toda na empresa' : `empresa ${R2(p.empresa)} · corretor ${R2(p.corretor)}${p.adiantado ? ` (adiantado em ${dmy(p.dataRepasse)})` : p.pago ? (p.repassado ? ' (repassado)' : ' (falta repassar)') : ''}`]);
+    dl.push(['Divisão', v.ceo || !p.corretor ? 'fica toda na empresa' : `empresa ${R2(p.empresa)} · corretor ${R2(p.corretor)}${p.adiantado ? ` (adiantado em ${dmy(p.dataRepasse)})` : p.pago ? ' (já pago)' : ''}`]);
     const cb = (s.cobrancas || {})[p.idx];
     if(cb) dl.push(['Cobrança', `cobrado em ${dmy(cb.data)}${cb.quem ? ' por ' + esc(cb.quem) : ''}`]);
     foco = `<div><h3>Lançamento selecionado</h3><div class="rc-foco"><div class="l1"><b>${esc(it.rotulo)}</b>${tagDe(it)}<span class="v">${R2(p.comissao)}</span></div><dl>${dl.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>${pode ? `<div class="bts">${bts.join('')}</div>` : ''}</div></div>`;

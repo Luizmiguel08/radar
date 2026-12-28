@@ -8,7 +8,7 @@
 const CFG = {
   url: 'https://rhgdztlhlqyhbbmioarm.supabase.co',
   chave: 'sb_publishable_ceb29zcFJiWznxyJ10k-tg_orA-Ht2d',
-  versao: '202612271146',
+  versao: '202612272000',
   intervalo: 20000,          // atualização com o app aberto
   completaCada: 15 * 60000   // recarga completa de tempos em tempos
 };
@@ -169,6 +169,7 @@ async function atualizar(forcar){
       aplicar(r);
       if(r.completo) ultimaCompleta = Date.now();
       estadoConexao(true);
+      if(Date.now() - vgvCrm.em > 6e5) carregarVgv();
     }catch(e){ estadoConexao(false); }
   })();
   try{ await rodando; }finally{ rodando = null; if(deNovo){ deNovo = false; setTimeout(() => atualizar(), 60); } }
@@ -1087,12 +1088,24 @@ async function carregarFila(){
       const r = await rpc('radar_crm_fila', {p_codigo: codigo});
       if(r && r.ok === false){ crm.erro = erroDoServidor(r).message; return null; }
       crm.fila = r; crm.erro = '';
+      if(vgvCrm.em) carregarVgv(); // a fila mudou: a conta do mês muda junto
       crm.n = r.itens.filter(i => i.status === 'pendente' || (i.status === 'aprovada' && i.mudouDepois)).length; crm.visto = crm.n;
     }catch(e){ crm.erro = e && e.rede ? 'Sem internet para carregar as vendas do CRM.' : 'Não deu para carregar as vendas do CRM agora.'; }
     finally{ pintarCrm(); window.dispatchEvent(new Event('radar-crm')); }
     return crm.fila;
   })();
   try{ return await crm.carregando; }finally{ crm.carregando = null; }
+}
+// a lista inteira das vendas do CRM (só leitura), para o VGV do mês ser igual ao de lá. A fila só guarda 30 dias de decisões.
+// Sem ela (banco antigo ou sem internet), o dono usa a fila e o time usa o que está no Radar
+const vgvCrm = { lista: null, em: 0, lendo: null };
+function carregarVgv(){
+  if(!['admin', 'time'].includes(nivel()) || !codigo) return Promise.resolve(null);
+  if(vgvCrm.lendo) return vgvCrm.lendo;
+  vgvCrm.em = Date.now();
+  vgvCrm.lendo = rpc('radar_crm_vgv', {p_codigo: codigo}).then(r => { if(r && r.ok && Array.isArray(r.itens)) vgvCrm.lista = r; }, () => {})
+    .then(() => { vgvCrm.lendo = null; window.dispatchEvent(new Event('radar-crm')); return vgvCrm.lista; });
+  return vgvCrm.lendo;
 }
 const itemCrm = id => ((crm.fila && crm.fila.itens) || []).find(i => i.crmId === id);
 
@@ -1243,7 +1256,6 @@ function abrirCrm(){
   document.addEventListener('keydown', teclaCrm);
   f.addEventListener('click', e => {
     if(e.target === f){ fecharCrm(); return; }
-    const pe = e.target.closest('[data-pedido]'); if(pe){ RadarLancar.pedido(pe.dataset.pedido); return; }
     const b = e.target.closest('[data-acao]'); if(b) acaoCrm(b.dataset.acao, b.dataset.id, b);
   });
   $('raCrmFechar').addEventListener('click', () => { fecharCrm(); const b = $('raCrm'); if(b) b.focus(); });
@@ -1280,7 +1292,9 @@ window.RadarApp = {
   abrirPainel,
   abrirCrm,
   // a fila do CRM como está na memória (para o Início somar o que falta lançar)
-  crm: () => crm.fila
+  crm: () => crm.fila,
+  // o que o VGV do mês usa: {itens, mapa} do CRM, ou null
+  vgv: () => vgvCrm.lista || (crm.fila ? {itens: crm.fila.itens, mapa: crm.fila.mapa} : null)
 };
 function alerta(t){ const el = $('toast'); if(!el) return; el.textContent = t; el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 3200); }
 

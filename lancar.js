@@ -48,22 +48,23 @@ const CSS = `
 .lc-contra{border:1px solid var(--fio);border-radius:4px;background:var(--piso);padding:16px 16px 6px;color:var(--tx);font-variant-numeric:tabular-nums}
 .lc-contra h3{font:400 21px/1.15 var(--letra-t);margin:0 0 12px;color:var(--tx)}
 .lc-contra svg{display:block;max-width:100%;height:auto;margin-bottom:10px}
-.lc-contra dl{display:grid;grid-template-columns:auto 1fr auto;gap:3px 12px;margin:0 0 12px;font-size:14px;align-items:baseline}
-.lc-contra dt{color:var(--tx2)}.lc-contra dd{margin:0}.lc-contra dd.v{font-weight:600;text-align:right}.lc-contra dd.n{color:var(--tx3);font-size:13px;text-align:right}
-.lc-contra dl .dif{color:var(--alerta)}
+.lc-contra dl{display:grid;grid-template-columns:auto 1fr auto;gap:3px 0;margin:0 0 12px;font-size:14px;align-items:baseline}
+.lc-contra dt{color:var(--tx2)}.lc-contra dd{margin:0;padding-left:12px}.lc-contra dd.v{font-weight:600;text-align:right}.lc-contra dd.n{color:var(--tx3);font-size:13px;text-align:right}
+.lc-contra dl .dif{color:var(--alerta)}.lc-contra dl .cai{color:var(--tx2)}.lc-contra dl{position:relative}.lc-contra dl .tot{padding-top:9px}.lc-contra dt.tot::before{content:'';position:absolute;left:0;right:0;margin-top:-5px;border-top:1px solid var(--fio)}
+.lc-contra .bate{margin:0 0 12px;font-size:14px;color:var(--tx)}
 .lc-contra details{border-top:1px solid var(--fio)}
 .lc-contra details>summary{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:52px;cursor:pointer;font-size:14px;list-style:none;padding:6px 0}
 .lc-contra summary::-webkit-details-marker,.lc-cv summary::-webkit-details-marker{display:none}
 .lc-contra summary i{width:10px;height:10px;display:block;box-shadow:inset 0 0 0 2px var(--alerta)}
 .lc-contra [data-motivo="lancar"] summary i{box-shadow:none;background:var(--apagada)}
+.lc-contra [data-motivo="distrato"] summary i,.lc-contra [data-motivo="recusada"] summary i{box-shadow:inset 0 0 0 1px var(--tx3)}
 .lc-contra summary small{display:block;color:var(--tx3);font-size:13px}
 .lc-contra summary b{font-weight:600}
 .lc-contra details p{margin:0 0 6px;padding-left:22px;font-size:13.5px;color:var(--tx2);line-height:1.4}
 .lc-contra ul{list-style:none;margin:0 0 10px;padding:0 0 0 22px}
 .lc-contra li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px;padding:8px 0;border-top:1px solid var(--fio);font-size:14px}
 .lc-contra li small{color:var(--tx3);font-size:13px;grid-column:1}
-.lc-contra li button,.lc-contra .lc-pedido{grid-column:1/-1;justify-self:start;min-height:44px;background:none;border:0;color:var(--ouro-t);font:inherit;font-weight:600;font-size:13.5px;padding:0;cursor:pointer}
-.lc-contra .lc-pedido{margin:-4px 0 4px 22px}
+.lc-contra li button{grid-column:1/-1;justify-self:start;min-height:44px;background:none;border:0;color:var(--ouro-t);font:inherit;font-weight:600;font-size:13.5px;padding:0;cursor:pointer}
 #lcFolha{width:min(560px,100%);height:100%;overflow:hidden;background:var(--chao);border-left:1px solid var(--fio);display:flex;flex-direction:column;color:var(--tx);font-size:15px;line-height:1.4;font-variant-numeric:tabular-nums;animation:ra-lado .26s cubic-bezier(.2,.7,.3,1)}
 :where(#lcFolha) :is(h2,h3,p,ul){margin:0;padding:0;list-style:none}
 #lcFolha .ra-x,#raCrmFundo .ra-x{width:44px;height:44px;flex:none}
@@ -172,8 +173,8 @@ function card(item, avisos, botoes){
 /* ---------- CRM x Radar do mês ---------- */
 const MOTIVOS = {
   lancar: ['Esperando você lançar', 'Estão logo abaixo, já conferidas.'],
-  distrato: ['Distrato no Radar, ativa no CRM', 'Se caiu mesmo, falta cancelar no CRM. O número de lá baixa sozinho.'],
-  recusada: ['Recusada aqui, ativa no CRM', 'Cancele no CRM ou volte a venda para a fila.'],
+  distrato: ['Distrato', 'Aqui não conta mais. No CRM ela continua, é assim mesmo.'],
+  recusada: ['Recusada', 'Aqui não conta. No CRM ela continua. Se a venda vale, volte para a fila.'],
   fora: ['Saiu da fila sem entrar', 'Se a venda vale, volte para a fila e lance.'],
   valor: ['Valor ou mês diferente', 'O mesmo imóvel está com valor ou data diferente nos dois.'],
   soRadar: ['Só no Radar', 'Lançada aqui e sem venda no CRM.']
@@ -185,21 +186,18 @@ const linhaContra = (x, id) => {
 // na primeira semana o mês que fechou continua no quadro (a fila guarda 30 dias de decisões: depois disso a conta dele ficaria pela metade)
 function mesesDoQuadro(){ const h = telas().hoje(), [y, m, d] = h.split('-').map(Number), antes = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; return d <= 7 ? [antes, h.slice(0, 7)] : [h.slice(0, 7)]; }
 const contra = itens => telas() && itens ? mesesDoQuadro().map(m => quadroDoMes(itens, m)).join('') : '';
+// regra do Luiz (26/12): venda que teve distrato ou foi recusada fica no CRM. A conta desce do CRM para o Radar tirando essas, e só o que sobra é pendência
+const CAIU = ['distrato', 'recusada'];
 function quadroDoMes(itens, mes){
   const t = telas(), K = RG.contra(itens, t.vendas(), mes), P = window.RadarPredios; if(!K.crm.n && !K.radar.n) return '';
-  const g = Object.fromEntries(K.grupos.map(x => [x.id, x])), falta = g.lancar ? g.lancar.n : 0, ruins = ['distrato', 'recusada', 'fora'].reduce((a, k) => a + (g[k] ? g[k].n : 0), 0), no = Math.max(0, K.crm.n - falta - ruins);
-  let predio = ''; if(P && K.crm.n){ const cols = Math.min(24, Math.max(8, Math.ceil(K.crm.n / 3))), r = P.predio({x: 0, yb: 60, cols, grupos: [['ouro', no], ['apagada', falta], ['atraso', ruins]], w: 9.4, h: 9.4, gx: 3.6, gy: 3.6, pad: 5}); predio = `<svg width="${r.larg.toFixed(0)}" height="${(60 - r.topo).toFixed(0)}" viewBox="0 ${r.topo.toFixed(1)} ${r.larg.toFixed(1)} ${(60 - r.topo).toFixed(1)}" role="img" aria-label="Das ${K.crm.n} vendas do CRM no mês, ${no} já estão no Radar, ${falta} esperam lançamento e ${ruins} pedem acerto">${r.svg}</svg>`; }
-  const cancelar = ['distrato', 'recusada'].flatMap(k => g[k] ? g[k].itens : []);
-  return `<section class="lc-contra" data-contra data-mes="${mes}" data-crm-n="${K.crm.n}" data-crm-v="${K.crm.vgv.toFixed(2)}" data-radar-n="${K.radar.n}" data-radar-v="${K.radar.vgv.toFixed(2)}" data-dif="${K.dif.toFixed(2)}"><h3>${MESES[+mes.slice(5) - 1][0].toUpperCase() + MESES[+mes.slice(5) - 1].slice(1)}, CRM e Radar</h3>${predio}${predio ? '<p class="leg">Cada janela é uma venda do CRM no mês. As acesas já estão no Radar.</p>' : ''}`
-    + `<dl><dt>No CRM</dt><dd class="n">${pl(K.crm.n, 'venda', 'vendas')}</dd><dd class="v">${F0.format(K.crm.vgv)}</dd><dt>No Radar</dt><dd class="n">${pl(K.radar.n, 'venda', 'vendas')}</dd><dd class="v">${F0.format(K.radar.vgv)}</dd>${Math.abs(K.dif) > 0.005 ? `<dt>Diferença</dt><dd class="n"></dd><dd class="v dif">${F0.format(K.dif)}</dd>` : '<dt>Os dois estão iguais.</dt><dd></dd><dd></dd>'}</dl>`
-    + K.grupos.map(x => `<details data-motivo="${x.id}" data-n="${x.n}" data-vgv="${x.vgv.toFixed(2)}"><summary><i aria-hidden="true"></i><span>${MOTIVOS[x.id][0]}<small>${pl(x.n, 'venda', 'vendas')}</small></span><b>${F0.format(x.vgv)}</b></summary><p>${MOTIVOS[x.id][1]}</p><ul>${x.itens.map(y => linhaContra(y, x.id)).join('')}</ul></details>`).join('')
-    + (cancelar.length ? `<button type="button" class="lc-pedido" data-pedido="${mes}" style="margin-left:0">Copiar o pedido de cancelamento no CRM</button>` : '') + '</section>';
+  const g = Object.fromEntries(K.grupos.map(x => [x.id, x])), soma = xs => ({n: xs.reduce((a, x) => a + x.n, 0), v: Math.round(xs.reduce((a, x) => a + x.vgv, 0) * 100) / 100});
+  const cai = K.grupos.filter(x => CAIU.includes(x.id)), pend = K.grupos.filter(x => !CAIU.includes(x.id)), caiu = soma(cai), falta = soma(pend), espera = g.lancar ? g.lancar.n : 0, fora = g.fora ? g.fora.n : 0, valem = K.crm.n - caiu.n, no = Math.max(0, valem - espera - fora);
+  let predio = ''; if(P && valem > 0){ const cols = Math.min(24, Math.max(8, Math.ceil(valem / 3))), r = P.predio({x: 0, yb: 60, cols, grupos: [['ouro', no], ['apagada', espera], ['atraso', fora]], w: 9.4, h: 9.4, gx: 3.6, gy: 3.6, pad: 5}); predio = `<svg width="${r.larg.toFixed(0)}" height="${(60 - r.topo).toFixed(0)}" viewBox="0 ${r.topo.toFixed(1)} ${r.larg.toFixed(1)} ${(60 - r.topo).toFixed(1)}" role="img" aria-label="Das ${valem} vendas do CRM no mês que não caíram, ${no} já estão no Radar, ${espera} esperam lançamento e ${fora} pedem acerto">${r.svg}</svg>`; }
+  const linha = (rot, n, v, cls) => `<dt>${rot}</dt><dd class="n">${pl(n, 'venda', 'vendas')}</dd><dd class="v${cls ? ' ' + cls : ''}">${cls ? (v < 0 ? '+ ' : '− ') + F0.format(Math.abs(v)) : F0.format(v)}</dd>`;
+  return `<section class="lc-contra" data-contra data-mes="${mes}" data-crm-n="${K.crm.n}" data-crm-v="${K.crm.vgv.toFixed(2)}" data-radar-n="${K.radar.n}" data-radar-v="${K.radar.vgv.toFixed(2)}" data-dif="${K.dif.toFixed(2)}" data-caiu="${caiu.v.toFixed(2)}" data-falta="${falta.v.toFixed(2)}"><h3>${MESES[+mes.slice(5) - 1][0].toUpperCase() + MESES[+mes.slice(5) - 1].slice(1)}, CRM e Radar</h3>${predio}${predio ? `<p class="leg">Cada janela é uma venda do CRM no mês${caiu.n ? ', sem as que caíram' : ''}. As acesas já estão no Radar.</p>` : ''}`
+    + `<dl>${linha('No CRM', K.crm.n, K.crm.vgv)}${caiu.n ? linha('Caíram', caiu.n, caiu.v, 'cai') : ''}${pend.length ? linha('Falta acertar', falta.n, falta.v, 'dif') : ''}<dt class="tot">Valendo</dt><dd class="n tot">${pl(K.radar.n, 'venda', 'vendas')}</dd><dd class="v tot">${F0.format(K.radar.vgv)}</dd></dl>${pend.length ? '' : `<p class="bate">${caiu.n ? 'Fora as que caíram, está tudo lançado.' : 'Os dois estão iguais.'}</p>`}`
+    + [...pend, ...cai].map(x => `<details data-motivo="${x.id}" data-n="${x.n}" data-vgv="${x.vgv.toFixed(2)}"><summary><i aria-hidden="true"></i><span>${MOTIVOS[x.id][0]}<small>${pl(x.n, 'venda', 'vendas')}</small></span><b>${F0.format(x.vgv)}</b></summary><p>${MOTIVOS[x.id][1]}</p><ul>${x.itens.map(y => linhaContra(y, x.id)).join('')}</ul></details>`).join('') + '</section>';
 }
-function pedidoDeCancelamento(mes){
-  const t = telas(), f = A.fila(); if(!f) return ''; const K = RG.contra(f.itens, t.vendas(), mes || t.hoje().slice(0, 7)), xs = K.grupos.filter(g => g.id === 'distrato' || g.id === 'recusada').flatMap(g => g.itens.map(x => [x, g.id]));
-  return `Oi, pode cancelar no CRM ${xs.length === 1 ? 'esta venda' : 'estas vendas'}? Aqui no financeiro já ${xs.length === 1 ? 'saiu' : 'saíram'} e ${xs.length === 1 ? 'ela continua ativa' : 'elas continuam ativas'} aí:\n${xs.map(([x, id]) => { const d = x.item.dados || {}; return `• ${nomeCrm(d)} · ${RG.projetoDe(d)}${d.unidade ? ` un. ${[d.bloco, d.unidade].filter(Boolean).join(' ')}` : ''} · ${rs(num(d.valorCents) / 100)} · ${(d.corretor && d.corretor.nome) || ''}${id === 'distrato' ? ' · distrato' : ''}`; }).join('\n')}`;
-}
-
 /* ---------- a folha de lançamento ---------- */
 const S = {item: null, v: null, C: null, pagou: '', jeitoMao: false, pctMao: false, gravar: false, colar: '', prog: [], vezes: '', vezesDe: '', erro: '', campo: '', mesma: false, novo: false, detalhe: false, puladas: new Set(), gravando: false};
 const pendentes = () => { const f = A.fila(); return ((f && f.itens) || []).filter(i => i.status === 'pendente').sort((a, b) => String(a.dados && a.dados.registradaEm).localeCompare(String(b.dados && b.dados.registradaEm))); };
@@ -394,6 +392,5 @@ function ficha(nome, pronto){
 
 window.RadarLancar = {
   ligar(ajudantes){ A = ajudantes; }, abrir, card, contra, ficha, linhaFicha, conferir, JEITOS: CURTO, EXPLICA,
-  pedido(mes){ const m = pedidoDeCancelamento(mes); if(m && telas().copiar) telas().copiar(m); return m; }
 };
 })();

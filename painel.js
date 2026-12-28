@@ -292,13 +292,15 @@ function extrato(M, ano){
 const dec = (v, c = 1) => v.toLocaleString('pt-BR', {minimumFractionDigits: c, maximumFractionDigits: c});
 const pc = (a, b, c = 1) => b ? dec(a / b * 100, c) + '%' : '0%';
 const mi = v => Math.abs(v) >= 1e6 ? 'R$\u00a0' + dec(v / 1e6) + ' mi' : R0(v);
-function indicadores(Y, E, B, hoje){
+// vend: o que foi vendido no ano e em cada mês, igual ao CRM ({ano: RadarRegras.vendido, mes: [12 valores]})
+function indicadores(Y, E, B, hoje, vend){
   const T = Y.tot, corrente = Y.ano === +hoje.slice(0, 4), nm = corrente ? Math.max(1, +hoje.slice(5, 7)) : 12, S = f => Y.mes.slice(0, nm).map(f);
   const g = [];
   if(T.n || T.dn){
     g.push(['Vendas', [
-      {n: 'VGV vendido', v: mi(T.vgv), c: `Soma do valor dos imóveis ${T.n === 1 ? 'da venda ativa' : `das ${T.n} vendas ativas`}`, serie: S(x => x.vgv)},
-      T.n && {n: 'Ticket médio', v: R0(T.vgv / T.n), c: 'VGV dividido pelo número de vendas'},
+      vend && {n: 'VGV vendido', v: mi(vend.ano.vgv), c: `Tudo o que foi vendido: ${pl(vend.ano.n, 'venda', 'vendas')}`, serie: vend.mes.slice(0, nm)},
+      {n: 'VGV valendo', v: mi(vend ? vend.ano.partes.valendo.vgv : T.vgv), c: `Soma do valor dos imóveis ${T.n === 1 ? 'da venda ativa' : `das ${T.n} vendas ativas`}`, serie: S(x => x.vgv)},
+      T.n && {n: 'Ticket médio', v: R0(T.vgv / T.n), c: 'VGV valendo dividido pelo número de vendas'},
       {n: 'Distratos', v: pc(T.dn, T.n + T.dn), c: `${pl(T.dn, 'distrato', 'distratos')} sobre ${pl(T.n + T.dn, 'venda lançada', 'vendas lançadas')}`, x: T.dn ? `${mi(T.dvgv)} de VGV que voltou` : '', pct: T.dn / (T.n + T.dn) * 100, cor: 'r'}]]);
     if(T.com > 0) g.push(['Comissão', [
       {n: 'Comissão bruta', v: R0(T.com), c: 'Soma da comissão de cada venda', x: `Média de ${R0(T.com / nm)} por mês`, serie: S(x => x.com)},

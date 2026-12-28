@@ -107,7 +107,7 @@ function desenharLucro(){
   const nomeMes = mes ? MESES_L[mes - 1] : '';
   const rot = escopo === 'mes' ? `${nomeMes} de ${ano}` : `${ano}`;
   const seg = mes ? `<div class="ra-seg" role="group" aria-label="Período do lucro"><button type="button" data-escopo="mes" aria-pressed="${escopo === 'mes'}">${nomeMes[0].toUpperCase() + nomeMes.slice(1)}</button><button type="button" data-escopo="ano" aria-pressed="${escopo === 'ano'}">Ano de ${ano}</button></div>` : '';
-  const head = `<div class="card-head"><div><h2>Lucro por projeto</h2><p>Vendas de ${esc(rot)} · o que fica na empresa depois do repasse ao corretor</p></div><div class="spacer"></div>${seg}</div>`;
+  const head = `<div class="card-head"><div><h2>Lucro por projeto</h2><p>Vendas de ${esc(rot)} · o que fica na empresa depois da parte do corretor</p></div><div class="spacer"></div>${seg}</div>`;
   const L = d.lista, T = d.tot;
   if(!L.length){
     el.innerHTML = head + `<div class="empty">Nenhuma venda ativa em ${esc(rot)}.${d.fora.n ? ` ${d.fora.n} distrato${d.fora.n === 1 ? '' : 's'} no período.` : ''}</div>`;
@@ -128,7 +128,7 @@ function desenharLucro(){
   const nw = (...xs) => xs.map(x => `<span class="ra-nw">${x}</span>`).join(' · ');
   const strip = `<div class="kpi-strip">`
     + `<div class="item"><span class="lbl">Vendas</span><span class="val">${T.vendas}</span><span class="sub">${nw(s(T.unid, 'unidade', 'unidades'), d.fora.n ? `${s(d.fora.n, 'distrato', 'distratos')} fora da conta` : 'sem distratos')}</span></div>`
-    + `<div class="item"><span class="lbl">VGV vendido</span><span class="val">${fmt(T.vgv)}</span><span class="sub">${nw(`ticket médio ${fmt(T.vgv / T.vendas)}`)}</span></div>`
+    + `<div class="item"><span class="lbl">VGV valendo</span><span class="val">${fmt(T.vgv)}</span><span class="sub">${nw(`ticket médio ${fmt(T.vgv / T.vendas)}`)}</span></div>`
     + `<div class="item"><span class="lbl">Comissão das vendas</span><span class="val">${fmt(T.com)}</span><span class="sub">${nw(`${pctL(T.com, T.vgv)} do VGV`, `corretores ${fmt(T.cor)}`)}</span></div>`
     + `<div class="item"><span class="lbl">Lucro da empresa</span><span class="val">${fmt(T.emp)}</span><span class="sub">${nw(`margem ${pctL(T.emp, T.vgv)} do VGV`, `${fmt(T.emp / T.vendas)} por venda`)}</span></div>`
     + `</div>`;
@@ -137,15 +137,15 @@ function desenharLucro(){
   const resto = L.slice(8);
   const barras = resto.length ? L.slice(0, 8).concat([resto.reduce((a, g) => ({nome: a.nome, vendas: a.vendas + g.vendas, unid: a.unid + g.unid, vgv: a.vgv + g.vgv, com: a.com + g.com, emp: a.emp + g.emp, cor: a.cor + g.cor}), Object.assign({nome: `Outros ${resto.length} projetos`}, zero))]) : L;
   const maxCom = Math.max(...barras.map(g => g.com), 1);
-  const lbs = `<div class="ra-lb-leg"><span><i style="background:var(--chart-1)"></i>Lucro da empresa</span><span><i class="ra-cor-c"></i>Repasse aos corretores</span><span>barra inteira: a comissão</span></div>`
+  const lbs = `<div class="ra-lb-leg"><span><i style="background:var(--chart-1)"></i>Lucro da empresa</span><span><i class="ra-cor-c"></i>Parte dos corretores</span><span>barra inteira: a comissão</span></div>`
     + `<div class="ra-lbs">` + barras.map((g, i) => `<div class="ra-lb${i === 0 ? ' topo' : ''}"><div class="ra-lb-nome" title="${esc(g.nome)}">${esc(g.nome)}<small>${s(g.vendas, 'venda', 'vendas')} · comissão de ${pctL(g.com, g.vgv)}</small></div>`
-      + `<div class="ra-lb-trilho" role="img" aria-label="${esc(`${g.nome}: lucro ${fmt(g.emp)}, repasse ${fmt(g.cor)}`)}"><i class="emp" style="width:${(g.emp / maxCom * 100).toFixed(2)}%"></i><i class="cor" style="width:${(g.cor / maxCom * 100).toFixed(2)}%"></i></div>`
+      + `<div class="ra-lb-trilho" role="img" aria-label="${esc(`${g.nome}: lucro ${fmt(g.emp)}, corretores ${fmt(g.cor)}`)}"><i class="emp" style="width:${(g.emp / maxCom * 100).toFixed(2)}%"></i><i class="cor" style="width:${(g.cor / maxCom * 100).toFixed(2)}%"></i></div>`
       + `<div class="ra-lb-val"><b>${curtoL(g.emp, fmt)}</b> · ${pctL(g.emp, g.vgv)} do VGV</div></div>`).join('') + `</div>`;
   const linha = g => `<tr><td class="name">${esc(g.nome)}</td><td class="r">${g.vendas}</td><td class="r">${fmt(g.vgv)}</td><td class="r">${fmt(g.com)}<span class="sub">${pctL(g.com, g.vgv)}</span></td><td class="r"><b>${fmt(g.emp)}</b></td><td class="r">${pctL(g.emp, g.vgv)}</td><td class="r">${fmt(g.emp / g.vendas)}</td><td class="r">${pctL(g.emp, T.emp)}</td></tr>`;
-  const tabela = `<div class="tscroll"><table><thead><tr><th>Projeto</th><th class="r">Vendas</th><th class="r">VGV</th><th class="r">Comissão</th><th class="r">Lucro</th><th class="r">Margem s/ VGV</th><th class="r">Lucro por venda</th><th class="r">% do lucro</th></tr></thead>`
+  const tabela = `<div class="tscroll"><table><thead><tr><th>Projeto</th><th class="r">Vendas</th><th class="r">VGV valendo</th><th class="r">Comissão</th><th class="r">Lucro</th><th class="r">Margem s/ VGV</th><th class="r">Lucro por venda</th><th class="r">% do lucro</th></tr></thead>`
     + `<tbody>${L.map(linha).join('')}</tbody>`
     + `<tfoot><tr><td>Total</td><td class="r">${T.vendas}</td><td class="r">${fmt(T.vgv)}</td><td class="r">${fmt(T.com)}<span class="sub">${pctL(T.com, T.vgv)}</span></td><td class="r">${fmt(T.emp)}</td><td class="r">${pctL(T.emp, T.vgv)}</td><td class="r">${fmt(T.emp / T.vendas)}</td><td class="r">100%</td></tr></tfoot></table></div>`;
-  const nota = `<div class="ra-lucro-nota">Lucro = comissão das vendas de ${esc(rot)} menos o repasse ao corretor (o % de cada um em Ajustes, 50% por padrão; nas vendas dos gestores, a comissão fica toda na empresa), antes de impostos e despesas. Conta pela data da venda; distratos ficam fora.</div>`;
+  const nota = `<div class="ra-lucro-nota">Lucro = comissão das vendas de ${esc(rot)} menos a parte do corretor (o % de cada um em Ajustes, 50% por padrão; nas vendas dos gestores, a comissão fica toda na empresa), antes de impostos e despesas. Conta pela data da venda; distratos ficam fora.</div>`;
   el.innerHTML = head + strip + `<div class="ra-dest">${dest}</div>` + lbs + tabela + nota;
 }
 
@@ -237,7 +237,7 @@ function pintarOperacao(el, t, ano, mes){
   const fmt = t.fmt || (v => 'R$ ' + Math.round(v || 0).toLocaleString('pt-BR'));
   const R = op.cache.get(String(ano));
   const irCaixa = document.querySelector('#nav [data-v="caixa"]') ? '<button class="btn sm ghost" type="button" data-op="caixa">Ver o caixa</button>' : '';
-  const head = `<div class="card-head"><div><h2>Margem da operação</h2><p>De cada R$ 100 de comissão que entrou na conta, quanto foi para os repasses, para os custos da Fortal e quanto sobrou</p></div><div class="spacer"></div>${irCaixa}</div>`;
+  const head = `<div class="card-head"><div><h2>Margem da operação</h2><p>De cada R$ 100 de comissão que entrou na conta, quanto foi para corretores e parceiros, para os custos da Fortal e quanto sobrou</p></div><div class="spacer"></div>${irCaixa}</div>`;
   if(!R){
     const erro = op.erro.get(String(ano));
     el.innerHTML = head + `<div class="empty">${erro ? `Não foi possível ler o caixa: ${esc(erro)}` : 'Lendo o caixa…'}</div>`;
@@ -269,7 +269,7 @@ function pintarOperacao(el, t, ano, mes){
     const leg = `<span><i class="rep"></i>Repasses ${pctL(c.repasses, c.receita)} · ${curtoL(c.repasses, fmt)}</span>`
       + `<span><i class="cus"></i>Custos ${pctL(c.custos, c.receita)} · ${curtoL(c.custos, fmt)}</span>`
       + (c.resultado >= 0 ? `<span><i class="res"></i>Sobrou ${pctL(c.resultado, c.receita)} · ${curtoL(c.resultado, fmt)}</span>`
-                          : `<span class="neg">Repasses e custos passaram a comissão em ${curtoL(-c.resultado, fmt)}</span>`);
+                          : `<span class="neg">Corretores, parceiros e custos passaram a comissão em ${curtoL(-c.resultado, fmt)}</span>`);
     const aria = `${rot}: repasses ${pctL(c.repasses, c.receita)}, custos ${pctL(c.custos, c.receita)}, resultado ${pctL(c.resultado, c.receita)}`;
     return `<div class="ra-op-barra"><div class="rot"><b>${esc(rot)}</b><span>comissão que entrou: ${fmt(c.receita)}</span></div>`
       + `<div class="ra-op-trilho" role="img" aria-label="${esc(aria)}"><i class="rep" style="width:${w(c.repasses)}"></i><i class="cus" style="width:${w(c.custos)}"></i>${c.resultado > 0 ? `<i class="res" style="width:${w(c.resultado)}"></i>` : ''}</div>`
@@ -301,7 +301,7 @@ function pintarOperacao(el, t, ano, mes){
   const ruins = R.conferencia.map((v, k) => v != null && Math.abs(v) >= 0.01 ? MES3[k] : null).filter(Boolean);
   const avisos = (semCat >= 0.5 ? `<div class="ra-op-aviso">${fmt(semCat)} ainda sem categoria no caixa (conta como custo).</div>` : '')
     + (ruins.length ? `<div class="ra-op-aviso">Em ${ruins.join(', ')} o resultado não bate com o saldo do extrato: algum PDF pode ter ficado de fora.</div>` : '');
-  const nota = `<div class="ra-op-nota">Números da tela Caixa: o extrato da conta PJ, conferido com o saldo. Comissão que entrou na conta no período, menos repasses (corretores, imobiliárias parceiras e pagadorias) e custos pagos. Não entram retiradas dos sócios nem caixinha. Conta pelo dia em que o dinheiro entrou ou saiu; por isso não bate com o lucro por projeto, que conta pela data da venda.</div>`;
+  const nota = `<div class="ra-op-nota">Números da tela Caixa: o extrato da conta PJ, conferido com o saldo. Comissão que entrou na conta no período, menos o que foi pago a corretores, imobiliárias parceiras e pagadorias, e os custos. Não entram retiradas dos sócios nem caixinha. Conta pelo dia em que o dinheiro entrou ou saiu; por isso não bate com o lucro por projeto, que conta pela data da venda.</div>`;
   el.innerHTML = head + topo + barras + `<div class="ra-op-baixo">${grafico}${custos}</div>` + avisos + nota;
 }
 
