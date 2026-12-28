@@ -1,8 +1,7 @@
 /* Radar de Comissões · Cronograma de recebimentos, organizado por situação
-   - Uma faixa com as seis situações. Cada lançamento está em uma só, então a soma da faixa é o total:
-     Atrasado (a construtora não repassou), Sem confirmação (parcela vencida sem confirmação do cliente),
-     Aguardando entrada, Cliente já pagou (só falta a construtora), Parcela a vencer (depende do cliente) e Recebido.
-     "A receber" (atalhos antigos e do resumo) mostra Cliente já pagou e Parcela a vencer juntos.
+   - A receber agrupa apenas os repasses em atraso e os que aguardam repasse.
+     Cada lançamento permanece em uma só situação. Os atalhos antigos de previsão
+     também incluem parcelas a vencer e não entram na soma do cartão.
    - Em Sem confirmação e Parcela a vencer dá para marcar várias parcelas como pagas pelo cliente de uma vez
      (por exemplo, a lista do mês de uma construtora), cada uma na data de vencimento ou todas numa data.
    - No detalhe da venda, "Cronograma da construtora" grava as datas e os valores que a construtora programou
@@ -62,9 +61,12 @@ const BALDES = [
   {id: 'recebido', rot: 'Recebido', dica: 'já caiu na conta', um: 'lançamento', varios: 'lançamentos'}
 ];
 const BALDE = Object.fromEntries(BALDES.map(b => [b.id, b]));
-// "A receber" (atalhos antigos e do resumo): as duas situações do que ainda vai entrar no prazo
-const ARECEBER = new Set(['pago', 'avencer']);
-BALDE.areceber = {id: 'areceber', rot: 'A receber', dica: 'cliente já pagou e parcelas a vencer', um: 'lançamento', varios: 'lançamentos'};
+// Os atalhos antigos da semana também mostram parcelas futuras.
+const PREVISAO = new Set(['pago', 'avencer']);
+BALDE.areceber = {id: 'areceber', rot: 'Previsões e parcelas a vencer', um: 'lançamento', varios: 'lançamentos'};
+const REPASSES = new Set(['atrasado','pago']);
+BALDE.falta = {id:'falta',rot:'A receber',dica:'Cliente pagou e a comissão está em aberto',um:'lançamento',varios:'lançamentos'};
+const CARTOES = [BALDE.falta,...BALDES.filter(b=>!REPASSES.has(b.id))];
 // marcar várias: só parcela de cliente ainda sem confirmação
 const MARCAVEL = new Set(['cliente', 'avencer']);
 const repasseProgramado = p => !!p.programado && !p.boleto && (p.idx > 0 || p.semEntrada);
@@ -174,6 +176,7 @@ function contar(F){
     if(it.b === 'aguardando' && it.p.idx === 0) t.entrada += it.p.comissao;
   }
   T.aguardando.n = T.aguardando.vendas.size;
+  T.falta = {n:T.atrasado.n+T.pago.n,valor:T.atrasado.valor+T.pago.valor};
   return T;
 }
 
@@ -200,7 +203,11 @@ const CSS_CRONO = `
 .rc-b.atrasado{--c:var(--ra-atr);--cb:var(--ra-atr-bg)} .rc-b.atrasado .v{color:var(--ra-atr)}
 .rc-b.cliente{--c:var(--ra-cli);--cb:var(--ra-cli-bg)} .rc-b.cliente .v{color:var(--ra-cli)}
 .rc-b.aguardando{--c:var(--ra-agu);--cb:var(--ra-agu-bg)}
-.rc-b.areceber{--c:var(--ra-rec);--cb:var(--ra-rec-bg)}
+#raCrono .rc-faixa .rc-b.falta{grid-column:span 2}
+#raCrono .rc-faixa .rc-b.falta .s{white-space:normal}
+#raCrono .rc-b.falta .s b{color:var(--ra-atr)}
+#raCrono .rc-repasses{display:flex;flex-wrap:wrap;max-width:100%;margin:0 0 10px}
+.rc-b.falta,.rc-b.areceber{--c:var(--ra-rec);--cb:var(--ra-rec-bg)}
 .rc-b.recebido{--c:var(--ra-ok);--cb:var(--ra-ok-bg)}
 .rc-b.zero .v{color:var(--ra-mut)}
 .rc-b.tudo{border-right:0;justify-content:center;align-items:center;padding:10px 16px;min-width:84px}
@@ -585,7 +592,7 @@ function htmlPorCliente(L, hoje){
   });
   if(ATRASO.has(b)) lista.sort((x, y) => y.idade - x.idade || y.soma - x.soma);
   else if(b === 'recebido') lista.sort((x, y) => y.ult.localeCompare(x.ult));
-  else if(b === 'areceber' || b === 'pago' || b === 'avencer') lista.sort((x, y) => (x.prox || '9').localeCompare(y.prox || '9'));
+  else if(b === 'falta' || b === 'areceber' || b === 'pago' || b === 'avencer') lista.sort((x, y) => (x.prox || '9').localeCompare(y.prox || '9'));
   else lista.sort((x, y) => y.soma - x.soma);
   const un = BALDE[b] || {um: 'lançamento', varios: 'lançamentos'};
   const desde = (g, n) => ATRASO.has(b) && g.idade > 0 ? `<b style="color:var(--crit)">há ${pl(g.idade, 'dia', 'dias')}</b><small>${n}${n.startsWith('1 ') ? ' em atraso' : ' em atraso, a mais antiga'}</small>` : b === 'recebido' ? `<b>${dm(g.ult)}</b><small>${n}, o último</small>` : `<b>${g.prox ? dm(g.prox) : '—'}</b><small>${n}, o próximo</small>`;
@@ -612,7 +619,7 @@ function htmlPorConstrutora(L){
   lista.forEach(g => { g.soma = g.itens.reduce((a, it) => a + it.p.comissao, 0); g.idade = Math.max(...g.itens.map(it => it.idade)); g.prox = g.itens.map(it => it.p.dataRecebimento).filter(Boolean).sort()[0] || ''; g.ult = g.itens.map(it => it.dref).filter(Boolean).sort().pop() || ''; });
   lista.sort((x, y) => y.soma - x.soma);
   const maxV = Math.max(...lista.map(g => g.soma), 1);
-  const cor = {atrasado: 'var(--ra-atr)', cliente: 'var(--ra-cli)', aguardando: 'var(--ra-agu)', areceber: 'var(--ra-rec)', pago: 'var(--ra-rec)', avencer: 'var(--ra-mut)', recebido: 'var(--ra-ok)'}[b] || 'var(--blue)';
+  const cor = {falta: 'var(--ra-rec)', atrasado: 'var(--ra-atr)', cliente: 'var(--ra-cli)', aguardando: 'var(--ra-agu)', areceber: 'var(--ra-rec)', pago: 'var(--ra-rec)', avencer: 'var(--ra-mut)', recebido: 'var(--ra-ok)'}[b] || 'var(--blue)';
   const cab = `<li class="rc-cab-lista rc-l rc-co-l" aria-hidden="true"><span>Construtora / projeto</span><span>Lançamentos</span><span>${ATRASO.has(b) ? 'Mais antigo' : b === 'recebido' ? 'Último' : 'Próximo'}</span><span style="text-align:right">Comissão</span><span></span></li>`;
   return `<ul class="rc-lista">${cab}` + lista.map(g => `<li class="rc-l rc-co-l" data-construtora="${esc(g.nome)}" style="--c:${cor}">`
     + `<div class="cl"><b style="font-size:13.5px">${esc(g.nome)}</b><div class="tr"><i style="width:${(g.soma / maxV * 100).toFixed(1)}%"></i></div></div>`
@@ -636,10 +643,11 @@ function htmlIdade(L){
 }
 
 function htmlFaixa(T){
-  return `<div class="rc-faixa" role="group" aria-label="Situação dos lançamentos">` + BALDES.map(b => {
+  return `<div class="rc-faixa" role="group" aria-label="Situação dos lançamentos">` + CARTOES.map(b => {
     const t = T[b.id];
     const sub = t.n ? pl(t.n, b.um, b.varios) : b.id === 'aguardando' ? 'nenhuma venda' : b.dica;
-    return `<button type="button" class="rc-b ${b.id}${t.n ? '' : ' zero'}" data-balde="${b.id}" aria-pressed="${C.balde === b.id || (C.balde === 'areceber' && ARECEBER.has(b.id))}" title="${esc(b.rot + ': ' + b.dica)}"><span class="r">${esc(b.rot)}</span><span class="v">${R2(t.valor)}</span><span class="s">${esc(sub)}</span></button>`;
+    const detalhe=b.id==='falta'?`<b>Em atraso ${R2(T.atrasado.valor)}</b> · Aguardando ${R2(T.pago.valor)}`:esc(sub);
+    return `<button type="button" class="rc-b ${b.id}${t.n ? '' : ' zero'}" data-balde="${b.id}" aria-pressed="${C.balde === b.id || (b.id==='falta' && REPASSES.has(C.balde))}" title="${esc(b.rot + ': ' + b.dica)}"><span class="r">${esc(b.rot)}</span><span class="v">${R2(t.valor)}</span><span class="s">${detalhe}</span></button>`;
   }).join('') + `<button type="button" class="rc-b tudo" data-balde="tudo" aria-pressed="${C.balde === 'tudo'}"><span class="r">Ver tudo</span></button></div>`;
 }
 
@@ -647,7 +655,8 @@ function htmlFaixa(T){
 const CHEVRON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 // a situação aberta (e a faixa de atraso), como na lista
 function daSituacao(F){
-  let L = C.balde === 'tudo' ? F : C.balde === 'areceber' ? F.filter(it => ARECEBER.has(it.b)) : F.filter(it => it.b === C.balde);
+  const grupo=C.balde==='falta'?REPASSES:C.balde==='areceber'?PREVISAO:null;
+  let L = C.balde === 'tudo' ? F : F.filter(it=>grupo?grupo.has(it.b):it.b===C.balde);
   if(C.faixa && ATRASO.has(C.balde)) L = L.filter(it => (C.balde !== 'aguardando' || it.idade > 0) && faixaDe(it.idade) === C.faixa);
   return L;
 }
@@ -731,9 +740,12 @@ function desenhar(){
   const fa = t.instFiltro ? t.instFiltro() : null;
   if(C.filtroApp === undefined) C.filtroApp = fa;
   else if(fa !== C.filtroApp){ C.filtroApp = fa; const m = FILTRO_ANTIGO[fa]; if(m) Object.assign(C, {balde: m.balde, periodo: m.periodo || '', modo: m.modo || 'lista', faixa: null, limite: 12}); }
-  if(!C.balde) C.balde = BALDES.find(b=>T[b.id].n)?.id || 'tudo';
+  if(!C.balde) C.balde = CARTOES.find(b=>T[b.id].n)?.id || 'tudo';
   if(!MARCAVEL.has(C.balde) || !podeAgir()){ C.marcar = false; C.sel.clear(); }
-  const tudo = C.balde === 'tudo' || C.balde === 'areceber';
+  const tudo = C.balde === 'tudo' || C.balde === 'areceber' || C.balde === 'falta';
+  const recortes = C.balde==='falta'||REPASSES.has(C.balde)
+    ? `<div class="rc-seg rc-repasses" role="group" aria-label="Filtrar repasses">${[['falta','A receber'],['atrasado','Em atraso'],['pago','Aguardando']].map(([k,n])=>
+      `<button type="button" data-recorte="${k}" aria-pressed="${C.balde===k}">${n} · ${T[k].n}</button>`).join('')}</div>` : '';
   const L = daSituacao(F);
   const nL = C.balde === 'aguardando' ? new Set(L.map(it => it.s.id)).size : L.length;
   const soma = L.reduce((a, it) => a + it.p.comissao, 0), emp = L.reduce((a, it) => a + it.p.empresa, 0);
@@ -751,7 +763,7 @@ function desenhar(){
   const mLista = C.msel ? el.querySelector('.msel-pop .msel-lista') : null;
   const mRola = mLista ? mLista.scrollTop : 0;
   C.lista = L;
-  el.innerHTML = head + htmlFaixa(T) + htmlBarra(t, D) + htmlIdade(tudo ? [] : F.filter(it => it.b === C.balde)) + resumo + htmlMarcar(L) + corpo + htmlSel(D);
+  el.innerHTML = head + htmlFaixa(T) + htmlBarra(t, D) + recortes + htmlIdade(tudo ? [] : F.filter(it => it.b === C.balde)) + resumo + htmlMarcar(L) + corpo + htmlSel(D);
   document.body.classList.add('rc-ativo');
   if(foco){ const f = el.querySelector(`[data-campo="${foco}"]`); if(f){ f.focus(); if(cur != null && f.setSelectionRange) try{ f.setSelectionRange(cur, cur); }catch(e){} } }
   if(C.msel){
@@ -1102,8 +1114,8 @@ function ligar(el){
       else el.querySelectorAll('.msel-pop .msel-op:not([hidden]) [data-msel-ck]').forEach(x => sel.add(x.dataset.mselCk));
       C.limite = 12; desenhar(); return;
     }
-    const bb = e.target.closest('[data-balde]');
-    if(bb){ const b = bb.dataset.balde; C.balde = b; C.faixa = null; C.limite = 12; C.marcar = false; C.sel.clear(); desenhar(); const f = el.querySelector(`[data-balde="${b}"]`); if(f) f.focus(); return; }
+    const bb = e.target.closest('[data-balde],[data-recorte]');
+    if(bb){ const b = bb.dataset.balde||bb.dataset.recorte; C.balde = b; C.faixa = null; C.limite = 12; C.marcar = false; C.sel.clear(); desenhar(); const f = el.querySelector(`[data-${bb.dataset.recorte?"recorte":"balde"}="${b}"]`); if(f) f.focus(); return; }
     const md = e.target.closest('[data-modo]'); if(md){ C.modo = md.dataset.modo; C.limite = 12; C.marcar = false; C.sel.clear(); desenhar(); const f = el.querySelector(`[data-modo="${C.modo}"]`); if(f) f.focus(); return; }
     const fx = e.target.closest('.rc-idade [data-f]'); if(fx){ C.faixa = C.faixa === fx.dataset.f ? null : fx.dataset.f; C.limite = 12; desenhar(); const f = el.querySelector(`.rc-idade [data-f="${fx.dataset.f}"]`); if(f) f.focus(); return; }
     const gr = e.target.closest('[data-grupo]');

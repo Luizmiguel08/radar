@@ -144,11 +144,12 @@ function model(data,filters={}){
   lists.baixasSemData=lists.historico.filter(x=>!x.ref);
   lists.clientes=[...lists.entrada,...lists.parcela].sort(longest);
   lists.prioridades=[...lists.atraso,...lists.clientes,...lists.semdata].sort(sortPriority);
-  lists.pendente=[...lists.atraso,...lists.confirmado,...lists.semdata].sort(sortPriority);
   for(const k of ['vendas','gerada','recebido','historico','pagas'])lists[k].sort(latest);
   for(const k of ['programado','planejado','cliente','aberto','abertoMes','revisar','confirmado'])lists[k].sort(soonest);
   for(const k of ['atraso','entrada','parcela'])lists[k].sort(longest);
   for(const k of ['semdata','indefinido'])lists[k].sort((a,b)=>b.emp-a.emp);
+  // Cada fila já está ordenada. A mesma venda pode ter vários repasses.
+  lists.pendente=[...lists.atraso,...lists.confirmado,...lists.semdata];
   for(const x of [...calendar,...limits])x.rows.sort(soonest);
   const summary={};for(const [k,xs] of Object.entries(lists))summary[k]={n:distinct(xs),lines:xs.length,emp:total(xs,emp),com:total(xs,gross),value:total(xs,x=>x.value)};
   const ages=[{key:'curto',name:'1 a 7 dias',a:1,b:7},{key:'medio',name:'8 a 30 dias',a:8,b:30},{key:'longo',name:'Mais de 30 dias',a:31,b:Infinity}];
@@ -159,7 +160,7 @@ if(typeof module!=='undefined'&&module.exports){module.exports={snapshot,model,c
 const $=id=>document.getElementById(id), role=()=>root.RadarApp?.nivel?.(), allowed=()=>['admin','time'].includes(role());
 const fresh=()=>({ind:false,serie:'vgv',period:'',broker:'',builder:'',filter:'aberto',part:'',escopo:'tudo',serieManual:false,age:'',q:'',sort:'',limit:7,analysis:false,ranking:'brokers',rankSort:'vgv',rankSearch:'',rankAll:false,projection:'30',projectionType:'all'});
 let E=fresh(),data=null,M=null,visible=[],ranked=[],resume=false;
-const names={baixasSemData:'Recebidas sem data',programado:'Repasses programados',gerada:'Comissão bruta do mês',planejado:'Repasse previsto no mês',prioridades:'Prioridades',clientes:'Clientes em atraso',entrada:'Entradas vencidas',parcela:'Parcelas vencidas',pagas:'Entradas pagas',atraso:'Construtoras em atraso',confirmado:'Construtoras no prazo',pendente:'Cliente pagou, falta receber',semdata:'Repasse sem data',cliente:'Vencimentos em 30 dias',vendas:'Vendas',recebido:'Recebido pela Fortal',aberto:'Comissões em aberto',abertoMes:'Em aberto no mês',historico:'Já recebido · histórico',previsao:'Previsão de recebimentos',indefinido:'Comissões sem data',revisar:'Previsões a revisar',residual:'Saldo sem parcelas'};
+const names={baixasSemData:'Recebidas sem data',programado:'Repasses programados',gerada:'Comissão bruta do mês',planejado:'Repasse previsto no mês',prioridades:'Prioridades',clientes:'Clientes em atraso',entrada:'Entradas vencidas',parcela:'Parcelas vencidas',pagas:'Entradas pagas',atraso:'Construtoras em atraso',confirmado:'Construtoras no prazo',pendente:'A receber',semdata:'Repasse sem data',cliente:'Vencimentos em 30 dias',vendas:'Vendas',recebido:'Recebido pela Fortal',aberto:'Comissões em aberto',abertoMes:'Em aberto no mês',historico:'Já recebido · histórico',previsao:'Previsão de recebimentos',indefinido:'Comissões sem data',revisar:'Previsões a revisar',residual:'Saldo sem parcelas'};
 const choices=['baixasSemData','programado','abertoMes','historico','prioridades','gerada','planejado','clientes','entrada','parcela','pagas','atraso','confirmado','semdata','pendente','cliente','vendas','recebido','aberto','previsao','indefinido','revisar','residual'];
 const tones={gerada:'green',atraso:'red',entrada:'red',parcela:'red',semdata:'amber',confirmado:'blue',cliente:'blue',recebido:'green',pagas:'green',vendas:'blue',residual:'amber'};
 const markup=(attr,title,cl='')=>`<button type="button" class="${cl}" ${attr}>${title}</button>`;
@@ -309,7 +310,6 @@ function indicadores(){
 
   const cab=item('VGV vendido · '+ano,br(V.vgv),count(V.n,'venda','vendas')+(V.n>V.partes.valendo.n?' · valendo '+br(V.partes.valendo.vgv):''))+item('Comissão bruta',br(a.com),a.vgv?percentual(a.com,a.vgv)+' do que está valendo':'Sem VGV no ano')+
     item('Parte da Fortal',br(a.emp),'Após divisão com a equipe')+item('Ticket médio',a.n?br(a.vgv/a.n):'—',count(a.dn,'distrato','distratos')+' no ano');
-  const atr=M.summary.atraso,pend=M.summary.pendente;
   const pos=(k,n,v,d,t)=>`<section class="fx-tile fx-${t}">${markup(`data-fx-detalhe="${k}"`,`<span class="fx-tag">${n} ${arrow}</span><strong>${v}</strong><small>${d}</small>`,'fx-card')}</section>`;
   const paineis=grupos.filter(([nome])=>nome!=='Recebimento').map(([nome,items])=>{
     const tt=nome==='Caixa'?'Saldo no extrato':nome==='Resultado'?'Resultado operacional':nome;
@@ -331,9 +331,8 @@ function indicadores(){
     <div class="fi-title fi-asof"><div><h2>Carteira em aberto</h2><span class="fx-muted">Posição em ${date(M.today)} · todos os anos · parte da Fortal</span></div>${button('falta','Receber e cobrar '+arrow,'fx-link')}</div>
     <div class="fx-cards">
     ${pos('aberto','Saldo total',br(M.summary.aberto.emp),contracts(M.summary.aberto.n),'blue')}
-    ${pos('pendente','Cliente pagou, falta receber',br(pend.emp),contracts(pend.n),'green')}
-    ${pos('atraso','Repasse em atraso',br(atr.emp),M.summary.aberto.emp?percentual(atr.emp,M.summary.aberto.emp)+' do saldo em aberto':'Sem saldo em aberto','red')}
     ${pos('previsao','Próximos 30 dias',br(somaPrevisao(M.limits[0])),'Inclui valores condicionais','amber')}
+    ${cardReceber(true)}
     </div>
     <div class="fi-grid">${rankingAnual(vendidoDe('corretor')(y.cor),'Corretores · '+ano,'broker')}${rankingAnual(vendidoDe('construtora')(y.proj),'Construtoras · '+ano,'builder')}</div>
     <div class="fi-title fi-asof"><div><h2>Indicadores de ${ano}</h2><span class="fx-muted">Selecione um indicador para conferir o cálculo. ${esc(folga)}</span></div></div>
@@ -349,6 +348,17 @@ function soldTile(month){
   const cell=k=>P[k].n?markup(`data-ex-part="${k}" aria-pressed="${E.filter==='vendas'&&E.part===k}"`,`<span>${parts[k]}</span><b>${br(P[k].vgv)}</b><small>${count(P[k].n,'venda','vendas')}</small>`,'fx-part'):'';
   return `<div class="fx-sold">${metric('vendas','VGV vendido · '+month,S.vgv,note)}${P.caiu.n||P.falta.n?`<div class="fx-parts">${Object.keys(parts).map(cell).join('')}</div>`:''}</div>`;
 }
+function cardReceber(indicadores=false){
+  const {pendente,atraso,confirmado,semdata}=M.summary;
+  const linha=(titulo,valor,tom)=>`<span class="fx-due-line fx-${tom}">${titulo}<b>${br(valor)}</b></span>`;
+  const dias=atraso.lines?'Maior atraso · '+count(M.lists.atraso[0].dias,'dia','dias'):'Sem atrasos de repasse';
+  const prox=confirmado.lines?'Próximo em '+date(M.lists.confirmado[0].ref):'';
+  const corpo=`<span class="fx-tag">A receber ${arrow}</span>
+    <span class="fx-due-main"><strong>${moneyText(pendente.emp)}</strong><small>${contracts(pendente.n)} · parte da Fortal</small></span>
+    <span class="fx-due-values">${linha('Em atraso',atraso.emp,atraso.lines?'red':'blue')}${linha('No prazo',confirmado.emp,'blue')}${semdata.lines?linha('Sem data',semdata.emp,'amber'):''}</span>
+    <span class="fx-under"><span>${dias}</span><span>${prox}</span></span>`;
+  return `<section class="fx-tile fx-blue fx-due">${indicadores?markup('data-fx-detalhe="pendente"',corpo,'fx-card'):chip('pendente',corpo,'fx-card')}</section>`;
+}
 function kpis(){
   const c=M.summary,month=monthLabel(E.period);
   const m=soldTile(month)+
@@ -359,14 +369,11 @@ function kpis(){
   const paid=card('pagas','green','Entradas pagas · '+month,contracts(c.pagas.n),count(M.paidWaiting,'aguarda a construtora','aguardam a construtora'));
   const missing=M.lists.pagas.filter(x=>x.value==null).length;
   const entryTotal=missing&&missing===c.pagas.lines?'Valor a conferir':(missing?'Parcial · ':'')+moneyText(c.pagas.value)+(missing?'':' de entrada');
-  const overdue=card('atraso','red','Construtoras em atraso',moneyText(c.atraso.emp),contracts(c.atraso.n)+' · parte Fortal');
-  const coming=card('confirmado','blue','Construtoras no prazo',moneyText(c.confirmado.emp),contracts(c.confirmado.n)+' · parte Fortal');
   return `<div class="fx-strip fx-vendido">${m}</div>
   <div class="fx-cards">
     <section class="fx-tile fx-red">${unpaid}<div class="fx-split">${chip('entrada',count(c.entrada.n,'entrada','entradas'))}${chip('parcela',count(c.parcela.lines?total(M.lists.parcela,x=>x.ps.length):0,'parcela','parcelas'))}</div></section>
     <section class="fx-tile fx-green">${paid}<div class="fx-under">${entryTotal}</div></section>
-    <section class="fx-tile fx-red">${overdue}<div class="fx-under">${c.atraso.lines?'Maior atraso · '+count(M.lists.atraso[0].dias,'dia','dias'):'Nenhuma em atraso'}</div></section>
-    <section class="fx-tile fx-blue">${coming}<div class="fx-under">${c.confirmado.lines?'Próximo em '+date(M.lists.confirmado[0].ref):'Nada agendado'}</div></section>
+    ${cardReceber()}
   </div>`;
 }
 function carteira(){
@@ -387,7 +394,9 @@ function carteira(){
 }
 function queueHeader(){
   const s=M.summary;
-  const quick=[['prioridades','Prioridades'],['semdata','Sem data'],['pendente','Cliente pagou'],...(s.programado.lines?[['programado','Programados']]:[]),['cliente','A vencer']];
+  const porRepasse=['pendente','atraso','confirmado','semdata'].includes(E.filter);
+  const quick=porRepasse?[['pendente','A receber'],['atraso','Em atraso'],['confirmado','No prazo'],['semdata','Sem data'],['prioridades','Prioridades']]:
+    [['prioridades','Prioridades'],['semdata','Sem data'],['pendente','A receber'],...(s.programado.lines?[['programado','Programados']]:[]),['cliente','A vencer']];
   const more=choices.map(k=>opt(k,names[k],E.filter)).join('');
   const ageFilter=['prioridades','atraso','clientes','entrada','parcela'].includes(E.filter);
   return carteira()+`<div class="fx-headrow"><div><h2>${esc(names[E.filter])}${['vendas','pagas','recebido','gerada','planejado','abertoMes'].includes(E.filter)?' · '+monthLabel(E.period):E.filter==='previsao'?' · '+forecastLabel():''}</h2>

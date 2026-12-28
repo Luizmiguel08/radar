@@ -166,9 +166,16 @@ body[data-tela="receber"] .main{padding:0}
 #raReceber .rc-wrap :is(input,select){background:var(--paper);color:var(--fg);border:1px solid var(--line);height:38px;padding:0 9px;font-size:13px;border-radius:8px;text-overflow:ellipsis;width:100%}
 #raReceber .rc-wrap input::placeholder{color:var(--mut)}
 #raReceber .rc-wrap select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.rc-strip,.rc-cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.rc-strip,.rc-cards{display:grid;grid-template-columns:minmax(0,1.32fr) repeat(4,minmax(0,1fr))}
 .rc-strip{background:linear-gradient(110deg,#132a47 0%,#1d395b 56%,#1b3454);border-radius:14px;color:#f8fbff;border:1px solid #314e70;box-shadow:var(--shade);overflow:hidden}
-.rc-cards{gap:10px;grid-template-columns:repeat(6,minmax(0,1fr))}
+.rc-cards{gap:10px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.rc-composicao{display:grid;gap:3px}
+.rc-composicao span{display:flex;justify-content:space-between;gap:3px 8px;flex-wrap:wrap}
+.rc-composicao b{color:#fff;white-space:nowrap}
+.rc-composicao .rc-vencido,.rc-composicao .rc-vencido b{color:#ffb5b1}
+.rc-recortes{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#raReceber .rc-recortes button{font-size:12px;font-weight:600;border:1px solid var(--line);background:var(--paper);color:var(--fg);border-radius:7px;min-height:34px;padding:6px 10px}
+#raReceber .rc-recortes button[aria-pressed=true]{border-color:var(--cor);color:var(--cor);background:var(--bgc)}
 .rc-wrap [data-tom="red"]{--cor:var(--red);--bgc:var(--red-bg)}
 .rc-wrap [data-tom="blue"]{--cor:var(--blue);--bgc:var(--blue-bg)}
 .rc-wrap [data-tom="amber"]{--cor:var(--amber);--bgc:var(--amber-bg)}
@@ -180,6 +187,7 @@ body[data-tela="receber"] .main{padding:0}
 .rc-strip small,.rc-cards small{font-size:12px;color:#c5d4e7;line-height:1.35}
 .rc-strip button+button:before{content:"";position:absolute;inset:18px auto 18px 0;width:1px;background:#ffffff25}
 .rc-strip button:first-child strong{color:#f6d692}
+@container(min-width:901px){#raReceber .rc-strip>button{grid-template-rows:auto auto 1fr} .rc-strip small{align-self:end}}
 #raReceber .rc-strip button[aria-pressed=true]{box-shadow:inset 0 -3px var(--gold);background:#ffffff09}
 #raReceber .rc-cards button,.rc-box{border:1px solid var(--line);background:var(--paper);box-shadow:var(--shade);border-radius:12px}
 #raReceber .rc-cards button{padding:12px 13px}
@@ -237,15 +245,19 @@ body[data-tela="receber"] .main{padding:0}
  #raReceber button.rc-row:hover{background:var(--sub)}
 }
 @container(max-width:1140px){
- .rc-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #raReceber .rc-strip>button{padding-inline:12px}
  #raReceber .rc-row{gap:9px;font-size:12px;padding-inline:12px}
  .rc-detalhe dl{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @container(max-width:900px){
- .rc-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
- .rc-strip button:nth-child(odd):before{display:none}
- .rc-strip button:last-child{grid-column:1/-1}
- .rc-strip button:nth-child(n+3){border-top:1px solid #ffffff25}
+ .rc-strip,.rc-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .rc-strip button:nth-child(even):before{display:none}
+ .rc-strip button:first-child{grid-column:1/-1;grid-template-columns:1fr 1fr;align-items:center}
+ .rc-strip button:first-child>span{grid-column:1/-1}
+ .rc-strip button:first-child strong{font-size:clamp(17px,5cqi,26px)}
+ .rc-strip button+button{border-top:1px solid #ffffff25}
+ .rc-composicao{padding-left:10px;border-left:1px solid #ffffff25}
+ .rc-composicao span{gap:0 5px}
  .rc-filtros{grid-template-columns:1fr 1fr 1fr}
  .rc-filtros label:nth-child(4){grid-column:1/3}
  .rc-export{justify-content:flex-start}
@@ -341,13 +353,13 @@ const CLASSES = {
   recebido:['Comissão recebida','green','Ver recebimento'],
   revisar:['A revisar','amber','Revisar venda']
 };
-const FILTROS = {tudo:'Todas as situações',aberto:'Total em aberto',falta:'Cliente pagou, falta receber',cliente:'Depende do cliente',vencida:'Vencidas do cliente',avencer:'A vencer em 30 dias',semdata:'Repasse sem data',sembaixa:'Recebidas sem data',datas:'Conferir datas',...Object.fromEntries(Object.entries(CLASSES).map(([k,v])=>[k,v[0]]))};
+const FILTROS = {tudo:'Todas as situações',aberto:'Total em aberto',falta:'A receber',cliente:'Depende do cliente',vencida:'Vencidas do cliente',avencer:'A vencer em 30 dias',semdata:'Repasse sem data',sembaixa:'Recebidas sem data',datas:'Conferir datas',...Object.fromEntries(Object.entries(CLASSES).map(([k,v])=>[k,v[0]]))};
 const DATAS = {ref:'Data da etapa',dc:'Parcela do cliente',cp:'Pagamento do cliente',pr:'Repasse previsto',pg:'Comissão recebida'};
 const EXPLICA = {
   atraso:'O cliente pagou. <b>A data prevista já passou</b> e a Fortal ainda não registrou o repasse.',
   espera:'O cliente pagou. O repasse está previsto <b>para hoje ou para uma data futura</b>. Se estiver <b>sem data</b>, confirme a previsão com a construtora.',
   programado:'A data vem do <b>cronograma da construtora</b>. O pagamento da parcela do cliente ainda precisa de confirmação. Se a data já passou, confira o repasse com a construtora.',
-  falta:'O cliente pagou e a comissão segue em aberto. Este total reúne <b>Repasse em atraso</b> e <b>Aguardando repasse</b>, inclusive os casos sem data.',
+  falta:'O cliente pagou e a comissão ainda está em aberto. Os atrasados aparecem primeiro. “Aguardando” inclui os repasses sem data.',
   datas:'Há datas fora da ordem esperada. Compare o contrato e o comprovante antes de cobrar. Estes itens já estão nos totais das próprias situações.',
   sembaixa:'O Radar já registrou a comissão como recebida. Confira a data do crédito para incluí-la no mês correto.',
   semdata:'O cliente pagou. <b>Confirme a data do repasse</b> com a construtora.'
@@ -500,7 +512,7 @@ function conciliacao(m){
   }
   const total=(rot,teste,ini,f)=>{const xs=X.filter(teste);return [c(rot,'tot'),c(xs.length,'tot','SUM(B'+ini+':B'+f+')'),c(soma(xs),'totD','SUM(C'+ini+':C'+f+')')];};
   if(!comPrograma)resumo.push([]);
-  resumo.push(total('Cliente pagou, falta receber',pagoCliente,5,6),
+  resumo.push(total('A receber',pagoCliente,5,6),
     total('Depende do cliente',emCliente,7,9),total('Total em aberto',x=>x.sit!=='recebido',5,4+abertas.length),[],
     [c('O total em aberto inclui repasses programados, valores que dependem do cliente e itens a revisar.','sub')],
     [c('A primeira linha de totais inclui repasses em atraso, no prazo e sem data.','sub')],
@@ -525,9 +537,16 @@ function baixar(t){
 
 function cartao(m,k){
   const linhas=m.seleciona(k), [rot,tom]=CLASSES[k]||[FILTROS[k],'blue'];
+  if(k==='falta'){
+    const atrasos=linhas.filter(x=>x.sit==='atraso'), aguardando=linhas.filter(x=>x.sit==='espera');
+    return `<button type="button" data-sit="falta" data-tom="blue" aria-pressed="${E.situacao===k}">
+      <span>${rot}<i aria-hidden="true">›</i></span><strong>${R2(soma(linhas))}</strong>
+      <small class="rc-composicao"><span class="${atrasos.length?'rc-vencido':''}">Em atraso <b>${R2(soma(atrasos))}</b></span>
+      <span>Aguardando <b>${R2(soma(aguardando))}</b></span></small></button>`;
+  }
   const texto=k==='entrada'?pl(new Set(linhas.filter(x=>x.dias>0).map(x=>x.s.id)).size,'vencida','vencidas'):
     k==='programado'?linhas.filter(x=>x.dias>0).length+' a conferir':
-    k==='espera'?linhas.filter(x=>!x.pr).length+' sem data':pl(linhas.length,'lançamento','lançamentos');
+    pl(linhas.length,'lançamento','lançamentos');
   return `<button type="button" data-sit="${k}" data-tom="${tom}" aria-pressed="${E.situacao===k}">
     <span>${rot}<i aria-hidden="true">›</i></span><strong>${R2(soma(linhas))}</strong><small>${contas(linhas)} · ${texto}</small></button>`;
 }
@@ -586,6 +605,12 @@ function painel(t){
   const explica=E.situacao==='falta'&&E.base==='pr'&&E.mes&&E.mes!=='sem'
     ?'O cliente pagou. A Fortal ainda não registrou o recebimento dos repasses previstos para <b>'+esc(mesTxt(E.mes))+'</b>.'
     :EXPLICA[E.situacao];
+  const recortes=[['falta','A receber','blue'],['atraso','Em atraso','red'],['espera','Aguardando','blue'],['semdata','Sem data','amber']];
+  const atalhos=recortes.some(([k])=>k===E.situacao)?`<div class="rc-recortes" role="group" aria-label="Filtrar repasses">${recortes.map(([k,nome,cor])=>{
+    const linhas=m.seleciona(k);
+    if(k==='semdata'&&!linhas.length&&E.situacao!==k)return '';
+    return `<button type="button" data-recorte="${k}" data-tom="${cor}" aria-pressed="${E.situacao===k}">${nome} · ${linhas.length}</button>`;
+  }).join('')}</div>`:'';
   const pags=Math.max(1,Math.ceil(total/TAM));
   E.pagina=Math.max(0,Math.min(E.pagina,pags-1));
   const ini=E.pagina*TAM,visiveis=m.linhas.slice(ini,ini+TAM);
@@ -612,20 +637,21 @@ function painel(t){
       <button type="button" class="rc-btn" data-limpar>Limpar</button>
     </div>
     <div class="rc-strip" role="group" aria-label="Comissão bruta em aberto">${['falta','programado','cliente','revisar','aberto'].map(k=>cartao(m,k)).join('')}</div>
-    <div class="rc-cards" role="group" aria-label="Comissão bruta por situação">${['atraso','entrada','parcela','espera','futuro','recebido'].map(k=>cartao(m,k)).join('')}</div>
+    <div class="rc-cards" role="group" aria-label="Comissão bruta por situação">${['entrada','parcela','futuro','recebido'].map(k=>cartao(m,k)).join('')}</div>
     <div class="rc-legenda">Comissões brutas · Clique em um indicador para filtrar. A data da etapa indica o prazo do cliente, a previsão de repasse ou o recebimento.</div>
     ${avisos?`<div class="rc-avisos" role="group" aria-label="Conferência do período">${avisos}</div>`:''}
     <section class="rc-box">
       <div class="rc-bar">
         <div class="rc-scope">${selecao('situacao','Situação',Object.entries(FILTROS))}
         ${E.situacao!=='tudo'?'<button type="button" data-sit="tudo">Ver todas</button>':''}</div>
+        ${atalhos}
         ${exportar}
       </div>
       ${explica?`<div class="rc-explica" role="status" data-tom="${CLASSES[E.situacao]?.[1]||'blue'}">${explica}</div>`:''}
       <div class="rc-tot">
         <div aria-live="polite"><b>${contas(m.selecionadas)} · ${R2(soma(m.selecionadas))}</b> <span>Comissão bruta na seleção</span><span class="rc-periodo">${esc(periodo)}</span></div>
         <div class="rc-atalhos" role="group" aria-label="Repasses do mês">
-          <button type="button" class="rc-btn" data-repasses>${repassesDoMes(mesAtual)?'Todos os meses':'Cliente pagou · '+rotuloMes}</button>
+          <button type="button" class="rc-btn" data-repasses>${repassesDoMes(mesAtual)?'Todos os meses':'A receber · '+rotuloMes}</button>
           <button type="button" class="rc-btn" data-previstos>${repassesDoMes(mesAtual,'programado')?'Todos os meses':'Programados · '+rotuloMes}</button>
         </div>
         ${paginacao}
@@ -644,7 +670,7 @@ function pintar(){
   const html=E.filtro?.executivo?ficha(t):painel(t);
   if(html === ultimo && el.firstChild) return;
   const a = document.activeElement; let foco = '', pos = null;
-  if(a && el.contains(a)){ const at = ['data-busca', 'data-abre', 'data-sit', 'data-selecao', 'data-conc', 'data-copia', 'data-fecha', 'data-ir', 'data-venda', 'data-crono', 'data-plan'].find(k => a.hasAttribute(k)); if(at){ foco = `[${at}="${String(a.getAttribute(at)).replace(/["\\]/g, '\\$&')}"]`; if(at === 'data-busca') pos = a.selectionStart; } }
+  if(a && el.contains(a)){ const at = ['data-busca', 'data-abre', 'data-sit', 'data-recorte', 'data-selecao', 'data-conc', 'data-copia', 'data-fecha', 'data-ir', 'data-venda', 'data-crono', 'data-plan'].find(k => a.hasAttribute(k)); if(at){ foco = `[${at}="${String(a.getAttribute(at)).replace(/["\\]/g, '\\$&')}"]`; if(at === 'data-busca') pos = a.selectionStart; } }
   ultimo = html; el.innerHTML = html;
   if(foco){ const f = el.querySelector(foco); if(f){ f.focus({preventScroll: true}); if(pos != null && f.setSelectionRange) try{ f.setSelectionRange(pos, pos); }catch(e){} } }
 }
@@ -676,6 +702,10 @@ function ligar(el){
       E.base='pr';E.situacao='falta';
       ajustar('mes',todos?'':mes);
       el.querySelector('[data-repasses]')?.focus({preventScroll:true});
+      return;
+    }
+    if((b=q('[data-recorte]'))){
+      ajustar('situacao',b.dataset.recorte);
       return;
     }
     if((b=q('[data-sit]'))){

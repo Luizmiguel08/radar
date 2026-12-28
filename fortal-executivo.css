@@ -62,6 +62,21 @@ body.broker #sec-overview > #fortalExecutivo{display:none!important}
 .fx-go{font:400 21px/1 var(--letra);opacity:.7;flex:none}
 .fx-cards{gap:12px}
 .fx-panel,.fx-tile{border:1px solid var(--line);border-radius:13px;box-shadow:var(--shade);background:var(--paper);min-width:0}
+.fx-due{grid-column:span 2}
+#fortalExecutivo .fx-due .fx-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px 16px;align-items:center}
+.fx-due .fx-tag,.fx-due .fx-under{grid-column:1/-1;justify-content:space-between}
+.fx-due .fx-under{align-self:end}
+.fx-due-main,.fx-due-values{display:grid;gap:4px}
+.fx-due-values{border-left:1px solid var(--line);padding-left:16px}
+.fx-due-line{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 6px;font-size:12px;color:var(--mut)}
+.fx-due-line b{color:var(--tone);font-size:13px;white-space:nowrap}
+@media(max-width:560px){
+  #fortalExecutivo .fx-due .fx-card{gap:9px;grid-template-columns:minmax(0,1fr)}
+  .fx-due-values{display:flex;flex-wrap:wrap;gap:6px 12px;border-left:0;padding:8px 0 0;border-top:1px solid var(--line)}
+  .fx-due-line{display:grid;gap:1px;flex:1 1 auto;font-size:11px}
+  .fx-due-line b{font-size:12px}
+  .fx-due .fx-under{font-size:11px}
+}
 .fx-tile{position:relative;display:flex;flex-direction:column;justify-content:space-between;padding:0 15px 12px;gap:10px}
 .fx-red{--tone:var(--red);--tint:var(--red-bg)}
 .fx-green{--tone:var(--green);--tint:var(--green-bg)}
