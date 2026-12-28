@@ -416,3 +416,78 @@ body.broker #sec-overview > #fortalExecutivo{display:none!important}
 }
 .fx-stack i:nth-child(2),.fx-programado>span:first-child:before{background:var(--gold)}
 .fx-programado>span:first-child:before{content:"";display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px}
+
+/* Indicadores mensais • o mês selecionado é comum aos gráficos. */
+.fi-grid.fi-financeiro{align-items:stretch}
+.fi-financeiro > :only-child{grid-column:1/-1}
+.fi-mensal{min-width:0;container-type:inline-size;--verde:#10836e;--rosa:#d27165;--ouro:#dda746;--azul:#3c6fa9;--nevoa:#a2bedc}
+:root[data-theme=dark] .fi-mensal{--verde:#55c9ac;--rosa:#ed9089;--ouro:#e5b964;--azul:#7ab4f9;--nevoa:#5476a2}
+.fi-topo{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;min-height:35px}
+.fi-nota{font-size:12px;color:var(--mut);margin-top:6px;line-height:1.45}
+.fi-canvas{--eixo:55px;--etiqueta:24px;height:179px;margin:23px 0 10px var(--eixo);position:relative;isolation:isolate}
+.fi-linhas{position:absolute;inset:0 0 var(--etiqueta);pointer-events:none}
+.fi-linhas svg{position:absolute;inset:0;height:100%;width:100%;overflow:visible}
+.fi-linhas i{display:block;position:absolute;width:8px;height:8px;border:1.3px solid var(--paper);border-radius:100%;transform:translate(-50%,-50%)}
+.fi-guia{position:absolute;inset-inline:0;border-top:1px solid var(--line)}
+.fi-guia.fi-origem{border-color:color-mix(in srgb,var(--mut) 58%,var(--line))}
+.fi-guia span{position:absolute;right:calc(100% + 6px);transform:translateY(-55%);font-size:11px;white-space:nowrap;color:var(--mut)}
+.fi-selecao{position:absolute;inset:0;display:grid;grid-template-columns:repeat(12,minmax(0,1fr))}
+#fortalExecutivo .fi-alvo{display:grid;grid-template-rows:minmax(0,1fr) var(--etiqueta);border-radius:5px;align-items:center;justify-items:center;font-size:clamp(9px,2.7cqw,12px);font-weight:550;color:var(--mut);letter-spacing:-.15px;text-transform:capitalize}
+#fortalExecutivo .fi-alvo:is([aria-pressed=true],:hover,:focus-visible){background:color-mix(in srgb,var(--gold) 16%,transparent);color:var(--pick)}
+#fortalExecutivo .fi-alvo[aria-pressed=true]{font-weight:750;box-shadow:inset 0 -2px var(--gold)}
+.fi-legmes{padding-top:3px}
+.fi-coluna{position:relative;display:flex;gap:1px;width:78%;max-width:42px;height:100%}
+.fi-coluna i{position:relative;flex:1;border-radius:3px 3px 0 0;background:var(--tinta)}
+.fi-coluna i.fi-negativa{border-radius:0 0 3px 3px}
+.fi-tipo-pilha .fi-coluna{width:63%;max-width:34px;border-radius:4px;overflow:hidden}
+.fi-tipo-pilha .fi-coluna i{position:absolute;width:100%;border-radius:0}
+.fi-sem{position:absolute;inset:0 0 0 calc(-1 * var(--eixo));display:grid;place-items:center;text-align:center;color:var(--mut);font-size:13px}
+.fi-chave{font-size:13px;color:var(--mut)}
+.fi-chave>div{display:grid;align-items:center;gap:5px;grid-template-columns:1fr 1.08fr 1.08fr;padding:6px 0;border-top:1px solid var(--line)}
+.fi-chave>div:first-child{border:none;font-size:12px}
+.fi-chave b{color:var(--fg);font-weight:650;text-align:right;min-width:0;overflow-wrap:anywhere}
+.fi-chave>div:first-child b{font-weight:550;color:var(--mut)}
+.fi-chave>div:first-child b:first-of-type{color:var(--pick);text-transform:capitalize}
+.fi-chave span{display:flex;align-items:center;gap:6px;line-height:1.25}
+.fi-chave i{display:inline-block;width:9px;height:9px;border-radius:3px;flex:none}
+.fi-chave .fi-perda{color:var(--red)}
+@media(max-width:1100px){.fi-grid.fi-financeiro{grid-template-columns:minmax(0,1fr)}}
+@container(max-width:470px){
+ .fi-topo .fi-switch{width:100%}
+ #fortalExecutivo .fi-topo .fi-toggle{font-size:clamp(10.5px,3.3cqw,12px);padding:7px 4px}
+ .fi-canvas{--eixo:42px;height:158px}
+ .fi-guia span{font-size:9px;right:calc(100% + 3px)}
+ .fi-chave{font-size:clamp(10.5px,3.25cqw,13px)}
+ .fi-chave>div{grid-template-columns:.94fr 1.1fr 1.1fr;gap:3px}
+ .fi-chave>div:first-child{font-size:11px}
+ .fi-chave span{gap:4px}
+ .fi-chave i{width:7px;height:7px}
+}
+@container(max-width:315px){
+ .fi-canvas{--eixo:38px}
+ .fi-coluna{gap:.5px}
+ .fi-chave>div{grid-template-columns:1fr 1fr;gap:2px 5px}
+ .fi-chave span{grid-column:1/-1;font-size:11px}
+ .fi-chave>div:first-child span{display:none}
+ .fi-chave b:first-of-type{text-align:left}
+ .fi-chave b{font-size:12px}
+}
+.fi-projecao{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--sub);border-radius:9px;gap:10px;padding:12px 14px;margin-top:12px}
+.fi-projecao>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 6px}
+.fi-projecao span,.fi-projecao small{color:var(--mut);font-size:12px}
+.fi-projecao small{grid-column:1/-1;border-top:1px solid var(--line);padding-top:8px}
+.fi-projecao b{font-size:15px}
+@media(max-width:720px){
+ .fi-projecao{grid-template-columns:1fr;padding:10px 12px;gap:6px}
+ .fi-projecao b{font-size:13px}
+}
+@supports (grid-template-rows:subgrid){
+ @media(min-width:1101px){
+  .fi-financeiro .fi-mensal{display:grid;container-type:normal;grid-row:span 3;grid-template-columns:minmax(0,1fr);grid-template-rows:subgrid;row-gap:0}
+ }
+}
+.fi-chave b small{display:block;font-size:.95em;font-weight:500;color:var(--mut)}
+@media(min-width:1101px) and (max-width:1240px){
+ #fortalExecutivo .fi-mensal .fi-alvo{font-size:10px}
+ .fi-mensal .fi-chave{font-size:11px}
+}

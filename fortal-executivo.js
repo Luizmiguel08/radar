@@ -158,7 +158,7 @@ function model(data,filters={}){
 }
 if(typeof module!=='undefined'&&module.exports){module.exports={snapshot,model,clientDue};return;}
 const $=id=>document.getElementById(id), role=()=>root.RadarApp?.nivel?.(), allowed=()=>['admin','time'].includes(role());
-const fresh=()=>({ind:false,serie:'vgv',period:'',broker:'',builder:'',filter:'aberto',part:'',escopo:'tudo',serieManual:false,age:'',q:'',sort:'',limit:7,analysis:false,ranking:'brokers',rankSort:'vgv',rankSearch:'',rankAll:false,projection:'30',projectionType:'all'});
+const fresh=()=>({ind:false,mix:'n',serie:'vgv',period:'',broker:'',builder:'',filter:'aberto',part:'',escopo:'tudo',serieManual:false,age:'',q:'',sort:'',limit:7,analysis:false,ranking:'brokers',rankSort:'vgv',rankSearch:'',rankAll:false,projection:'30',projectionType:'all'});
 let E=fresh(),data=null,M=null,visible=[],ranked=[],resume=false;
 const names={baixasSemData:'Recebidas sem data',programado:'Repasses programados',gerada:'Comissão bruta do mês',planejado:'Repasse previsto no mês',prioridades:'Prioridades',clientes:'Clientes em atraso',entrada:'Entradas vencidas',parcela:'Parcelas vencidas',pagas:'Entradas pagas',atraso:'Construtoras em atraso',confirmado:'Construtoras no prazo',pendente:'A receber',semdata:'Repasse sem data',cliente:'Vencimentos em 30 dias',vendas:'Vendas',recebido:'Recebido pela Fortal',aberto:'Comissões em aberto',abertoMes:'Em aberto no mês',historico:'Já recebido · histórico',previsao:'Previsão de recebimentos',indefinido:'Comissões sem data',revisar:'Previsões a revisar',residual:'Saldo sem parcelas'};
 const choices=['baixasSemData','programado','abertoMes','historico','prioridades','gerada','planejado','clientes','entrada','parcela','pagas','atraso','confirmado','semdata','pendente','cliente','vendas','recebido','aberto','previsao','indefinido','revisar','residual'];
@@ -191,9 +191,9 @@ const percentual=(n,d)=>d?Number(n/d*100).toLocaleString('pt-BR',{maximumFractio
 const series={
   vgv:['VGV vendido','Tudo o que foi vendido, como no CRM','vendas'],
   comissao:['Comissão bruta','Comissão gerada pelas vendas','gerada'],
-  pagas:['Entradas','Valor das entradas confirmadas','pagas'],
+  pagas:['Entradas','Entradas dos clientes na compra dos imóveis · por data de pagamento registrada','pagas'],
   recebido:['Recebido','Parte da Fortal pela data de recebimento','recebido'],
-  previsto:['Previsão','Parte da Fortal com repasse previsto a partir de hoje','planejado']
+  previsto:['Previsão','Parte da Fortal prevista a partir de hoje · inclui valores que dependem do cliente','planejado']
 };
 function anosDisponiveis(){
   const anos=root.RadarContas.anos(root.RadarTelas,data.records.flatMap(x=>x.sc.list));
@@ -210,6 +210,18 @@ function filters(){
     <select aria-label="Filtrar por construtora" id="fxBuilder">${opts(data.builders,E.builder,'Todas as construtoras')}</select>
     ${filtra?button('clear','Limpar filtros','fx-link'):''}</div>
     <span class="fx-asof">${E.ind?'Vendas de '+ano+' · ':''}Pendências em ${date(M.today)}</span></div>`;
+}
+function composicaoPrevista(){
+  // Comparar parcelas individuais, mesmo quando o cartão agrupa várias em uma venda.
+  const carteira=new Set(M.lists.pendente.flatMap(x=>x.ps));
+  const grupos=[['Cliente pagou','green',[]],['Só programado','blue',[]],['Depende do cliente','amber',[]]];
+  for(const x of M.lists.planejado)grupos[carteira.has(x.p)?0:x.fase==='programado'?1:2][2].push(x);
+  const arredonda=v=>Math.round((v+Number.EPSILON)*100);
+  const ajuste=total(grupos,g=>arredonda(total(g[2],emp)))!==arredonda(M.summary.planejado.emp);
+  return `<div class="fi-projecao" aria-label="Composição da previsão">
+    ${grupos.map(([nome,cor,linhas])=>`<div><span>${nome} · ${linhas.length}</span><b style="color:var(--${cor})">${br(total(linhas,emp))}</b></div>`).join('')}
+    <small>Só “Cliente pagou” também entra em A receber. O cartão reúne todos os prazos, inclusive atrasados e sem data.${ajuste?' Os valores são arredondados separadamente.':''}</small>
+  </div>`;
 }
 function grafico(){
   const k=E.serie,[titulo,legenda,kind]=series[k],ano=E.period.slice(0,4);
@@ -228,7 +240,8 @@ function grafico(){
       <span>${months[i]}${parcial?'*':''}</span>`,'fi-mes'+(off?' fi-off':'')+(temValor&&v>0?' fi-tem':''));
   }).join('');
   const comparativo=!visivel?(real?'Mês futuro':'Mês encerrado'):!tem?(real?'Sem registros no mês':'Sem repasse previsto'):k==='pagas'&&mes.incompletas?count(mes.incompletas,'valor a conferir','valores a conferir'):destaque||count(mes.n[k],k==='vgv'?'venda':'lançamento',k==='vgv'?'vendas':'lançamentos');
-  const totalAno=total(lista,x=>x[k]),tag=real?'Acumulado de '+ano:'Previsto em '+ano;
+  const totalAno=total(lista,x=>x[k]),tag=k==='pagas'?'Entradas dos clientes · '+ano:real?'Acumulado de '+ano:'Previsão restante · '+ano;
+  const informadas=total(lista,x=>x.n.pagas-x.incompletas),faltantes=total(lista,x=>x.incompletas);
   const op=Object.entries(series).map(([id,[nome]])=>markup(`data-fx-serie="${id}" aria-pressed="${k===id}"`,nome,'fi-toggle')).join('');
   return `<section id="fxTrend" class="fx-panel fi-trend" aria-labelledby="fiTitulo">
     <div class="fi-title"><div><h2 id="fiTitulo">Evolução mensal · ${ano}</h2><span class="fx-muted">${legenda} · R$</span></div>
@@ -238,9 +251,11 @@ function grafico(){
     <small class="fi-tip">Selecione um mês para ver os valores.${ano===M.current.slice(0,4)?' * Mês em andamento.':''}</small></div>
     <div class="fi-spot" aria-live="polite"><div><span>${nomePeriodo(E.period)}</span>
       <b>${!visivel||!tem||k==='pagas'&&mes.incompletas===mes.n[k]?'—':br(valor)}</b>
-      <small>${comparativo}</small></div><div><span>${tag}</span><strong>${br(totalAno)}</strong>
-      ${k==='pagas'&&lista.some(x=>x.incompletas)?'<small>Apenas valores informados</small>':''}</div>
+      <small>${comparativo}</small></div><div><span>${tag}</span><strong>${k==='pagas'&&!informadas?'—':br(totalAno)}</strong>
+      ${k==='pagas'?`<small>${informadas} de ${informadas+faltantes} com valor${faltantes?' · '+faltantes+' sem valor':''}</small>`:''}</div>
       ${tem?markup(`data-fx-detalhe="${kind}"`,'Ver lançamentos '+arrow,'fx-link'):''}</div></div>
+    ${k==='previsto'&&tem?composicaoPrevista():''}
+    ${k==='pagas'?'<small class="fi-tip">As entradas dos clientes fazem parte do preço dos imóveis. Para ver as comissões que entraram na Fortal, selecione Recebido.</small>':''}
   </section>`;
 }
 function statusNav(){
@@ -291,12 +306,132 @@ function rankingAnual(lista,titulo,chave){
       `<span class="fi-pos">${i+1}</span><span class="fi-rank-name"><b>${esc(x.nome)}</b><small>${count(x.n,'venda','vendas')} · ${compact(x.vgv)} em VGV</small>
       <span class="fi-track"><i style="width:${Math.max(0,100*x.com/max)}%"></i></span></span><strong>${br(x.com)} ${arrow}</strong>`,'fi-rank-row')).join(''):'<div class="fx-empty">Sem vendas para esses filtros.</div>'}</div></section>`;
 }
+// Indicadores mensais. Todos os gráficos usam o mesmo mês e o mesmo ano do painel.
+function escalaMensal(valores,proporcao){
+  if(proporcao)return [0,25,50,75,100];
+  const min=Math.min(0,...valores),max=Math.max(0,...valores);
+  const ideal=(max-min||1)/4,base=10**Math.floor(Math.log10(ideal));
+  const passo=base*[1,2,2.5,5,10].find(x=>x*base>=ideal);
+  const de=Math.floor(min/passo),ate=Math.ceil(max/passo)||(!min?4:0);
+  return Array.from({length:ate-de+1},(_,i)=>(de+i)*passo);
+}
+function graficoMensal({id,titulo,nota,nomes,cores,serie,acum,tipo='barras',formatar,opcoes='',vazio,ano}){
+  const percentualGrafico=tipo!=='barras',linhas=tipo==='linhas',pilha=tipo==='pilha';
+  const vals=serie.flatMap(r=>r?r.slice(0,cores.length):[]).filter(Number.isFinite);
+  const eixo=escalaMensal(vals,pilha),lo=eixo[0],hi=eixo.at(-1),y=v=>(hi-v)/(hi-lo)*100;
+  const unidade=Math.max(Math.abs(lo),Math.abs(hi));
+  const div=unidade>=1e6?1e6:unidade>=1e3?1e3:1;
+  const rotulo=v=>(v/div).toLocaleString('pt-BR',{maximumFractionDigits:2})+(!v?'':div===1e6?' mi':div===1e3?' mil':'')+(percentualGrafico?'%':'');
+  const grades=eixo.map(v=>`<span class="fi-guia${v===0?' fi-origem':''}" style="top:${y(v)}%"><span>${rotulo(v)}</span></span>`).join('');
+  const fmt=(r,j)=>r&&Number.isFinite(r[j])?(formatar?formatar(r,j):percentualGrafico?percentual(r[j],100):br(r[j])):'—';
+  const valorParte=(r,j)=>r&&pilha&&j<2&&E.mix!=='n'?br(r[j+3]):'';
+  const colunas=M.evolucao.map(({k},i)=>{
+    const r=serie[i],ativo=k===E.period;
+    const texto=nomePeriodo(k)+' · '+(r?nomes.map((n,j)=>[n,fmt(r,j),valorParte(r,j)].filter(Boolean).join(' ')).join(' · '):vazio);
+    const barras=(!r||linhas)?'':cores.map((cor,j)=>{
+      const v=r[j];if(!Number.isFinite(v)||!v)return pilha?'':'<i></i>';
+      const fim=pilha&&j?100:v;
+      return `<i style="--tinta:var(--${cor});top:${y(Math.max(fim,0))}%;height:${100*Math.abs(v)/(hi-lo)}%" class="${v<0?'fi-negativa':''}"></i>`;
+    }).join('');
+    return markup(`data-fi-mes="${k}" aria-pressed="${ativo}" aria-label="${esc(texto)}" title="${esc(texto)}"`,
+      `<span class="fi-coluna">${barras}</span><span class="fi-legmes">${months[i]}</span>`,'fi-alvo'+(r?'':' fi-ausente'));
+  }).join('');
+  const linhasSvg=linhas?cores.map((cor,j)=>{
+    let path='',pontos='';
+    serie.forEach((r,i)=>{
+      if(!r)return;
+      const x=(i+.5)*100,top=y(r[j]);
+      path+=(serie[i-1]?'L':'M')+x+' '+top+' ';
+      pontos+=`<i style="left:${x/12}%;top:${top}%;background:var(--${cor})"></i>`;
+    });
+    return `<svg viewBox="0 0 1200 100" preserveAspectRatio="none"><path d="${path}" stroke="var(--${cor})" fill="none" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>${pontos}`;
+  }).join(''):'';
+  const mes=serie[Number(E.period.slice(5))-1];
+  const celula=(r,j)=>{
+    const extra=valorParte(r,j),parte=extra?`<small>${extra}</small>`:'';
+    return `<b class="${r&&r[j]<0?'fi-perda':''}">${fmt(r,j)}${parte}</b>`;
+  };
+  const chave=nomes.map((n,j)=>`<div><span>${cores[j]?`<i style="background:var(--${cores[j]})"></i>`:''}${n}</span>${celula(mes,j)}${celula(acum,j)}</div>`).join('');
+  return `<section class="fx-panel fi-panel fi-mensal" data-fi-chart="${id}" aria-label="${titulo}">
+    <div><div class="fi-topo"><h2>${titulo}</h2>${opcoes}</div><div class="fi-nota">${nota}</div></div>
+    <div class="fi-canvas fi-tipo-${tipo}">
+      <div class="fi-linhas" aria-hidden="true">${vals.length?grades:`<span class="fi-sem">${vazio}</span>`}</div>
+      <div class="fi-selecao">${colunas}</div><div class="fi-linhas" aria-hidden="true">${linhasSvg}</div>
+    </div>
+    <div class="fi-chave" aria-live="polite" aria-atomic="true"><div><span>${percentualGrafico?(linhas?'Sobre a receita':'Participação'):'Valores em R$'}</span><b>${monthLabel(E.period)}</b><b>Acum. ${ano}</b></div>${chave}</div>
+  </section>`;
+}
+function graficoComissoes(ano,ativos,mapa){
+  const modo=E.mix;
+  const vendas=root.RadarContas.vista(ativos,ano+'-12-31');
+  // A baixa pertence ao mês de recebimento, mesmo que a venda seja de outro ano.
+  const baixas=vendas.map(()=>[0,0]);
+  if(modo==='r')for(const sc of mapa.values()){
+    const av=sc.list.length===1&&!(sc.restante>.005);
+    for(const p of sc.list){
+      const d=iso(p.dataPago);
+      if(!p.pago||!d.startsWith(ano+'-')||d>M.today)continue;
+      const par=baixas[Number(d.slice(5,7))-1];if(par)par[av?0:1]+=num(p.comissao);
+    }
+  }
+  const base=vendas.map((x,i)=>modo==='r'?baixas[i]:modo==='v'?[x.vVista,x.v-x.vVista]:[x.vista,x.n-x.vista]);
+  const dividir=([a,b])=>a+b>0?[100*a/(a+b),100*b/(a+b),a+b,a,b]:null;
+  const opcoes='<div class="fi-switch" role="group" aria-label="Base da comissão">'+
+    [['n','Contratos'],['v','Contratada'],['r','Recebido']].map(([k,n])=>markup(`data-fi-mix="${k}" aria-pressed="${modo===k}"`,n,'fi-toggle')).join('')+'</div>';
+  const nota=modo==='r'?'Comissão bruta recebida por data da baixa. Só entram recebimentos com data.':
+    (modo==='n'?'Contratos ativos':'Comissão bruta contratada')+' por mês da venda. À vista indica um único repasse que cobre a comissão.';
+  return graficoMensal({ano,id:'comissoes',titulo:'Comissão à vista ou parcelada',nota,opcoes,
+    nomes:['À vista','Parcelada',modo==='n'?'Contratos':'Total bruto'],cores:['verde','ouro'],tipo:'pilha',
+    serie:base.map(dividir),acum:dividir([total(base,x=>x[0]),total(base,x=>x[1])]),
+    formatar:(r,j)=>j===2?(modo==='n'?String(r[j]):br(r[j])):percentual(r[j],100)+(modo==='n'?' ('+r[j+3]+')':''),
+    vazio:modo==='r'?'Sem recebimentos com data':'Sem comissões no período'});
+}
+function graficosFinanceiros(ano,ativos,mapa,lancs,extrato,filtrado,folga){
+  const mix=graficoComissoes(ano,ativos,mapa);
+  const permissao=document.querySelector('#nav [data-v="caixa"]');
+  const topo=`<div class="fi-title fi-asof"><div><h2>Financeiro mês a mês · ${ano}</h2>
+    <span class="fx-muted">Toque em um mês para comparar com o acumulado do ano.${permissao?' '+esc(folga):''}</span></div>
+    ${permissao&&filtrado?markup('data-fi-geral','Ver toda a empresa','fx-btn'):''}</div>`;
+  if(!lancs.length)return topo+`<div class="fi-grid fi-financeiro">${mix}</div>`;
+  // O extrato soma todos os movimentos. Para lucro e margem, conservar as regras do Caixa.
+  const fluxos=M.evolucao.map(()=>[0,0]);
+  for(const x of lancs){
+    const par=fluxos[Number(x.data.slice(5,7))-1];
+    if(par)par[x.sinal<0?1:0]+=Math.round(Math.abs(x.sinal)*100);
+  }
+  const liquido=([a,b])=>[a/100,b/100,(a-b)/100];
+  const tem=fluxos.map(([a,b])=>a+b>0);
+  const fluxo=graficoMensal({ano,id:'extrato',titulo:'Extrato · entradas e saídas',
+    nota:'Toda a movimentação, inclusive aplicações e retiradas. A diferença mostra a variação no período.',
+    nomes:['Entradas','Saídas','Diferença'],cores:['verde','rosa'],serie:fluxos.map((par,i)=>tem[i]?liquido(par):null),
+    acum:liquido([total(fluxos,x=>x[0]),total(fluxos,x=>x[1])]),vazio:'Sem movimentação no extrato'});
+  let resultado='';
+  if(extrato){
+    const {receita,lb,gastos,ll,tot}=extrato;
+    const lucros=receita.map((v,i)=>tem[i]?[v,lb[i],gastos[i],ll[i],v-lb[i]]:null);
+    const anoTodo=[tot.receita,tot.lb,tot.gastos,tot.ll,tot.corr];
+    const margens=r=>r&&r[0]>0?[100*r[1]/r[0],100*r[3]/r[0]]:null;
+    resultado=graficoMensal({ano,id:'lucro',titulo:'Lucro bruto e líquido',
+      nota:'O lucro bruto já desconta os repasses a corretores e parceiros. O líquido desconta também os gastos, antes das retiradas dos sócios.',
+      nomes:['Receita bruta','Lucro bruto','Gastos','Lucro líquido','Repasses'],cores:['nevoa','azul','ouro','verde'],
+      serie:lucros,acum:anoTodo,vazio:'Sem movimentação no extrato'})+
+      graficoMensal({ano,id:'margens',titulo:'Margem bruta e líquida',tipo:'linhas',
+        nota:'Lucro dividido pela receita bruta do período. Meses sem receita ficam sem percentual.',
+        nomes:['Margem bruta','Margem líquida'],cores:['azul','verde'],
+        serie:lucros.map(margens),acum:margens(anoTodo),vazio:'Sem receita para calcular as margens'});
+  }
+  return topo+`<div class="fi-grid fi-financeiro">${fluxo}${mix}${resultado}</div>`;
+}
+
 function indicadores(){
   const c=root.RadarContas,ano=Number(E.period.slice(0,4)),filtrado=!!(E.builder||E.broker);
   const mapa=new Map(data.records.filter(x=>match(x.s,E)).map(x=>[x.s,x.sc]));
   const t=root.RadarTelas,mirror={hoje:()=>M.today,vendas:()=>[...mapa.keys()],motor:{...t.motor,schedule:s=>mapa.get(s)}};
   const cx=c.caixa(),caixaVisivel=!filtrado&&document.querySelector('#nav [data-v="caixa"]');
-  const extrato=caixaVisivel&&cx.M&&!cx.erro?c.extrato(cx.M,ano):null;
+  const caixa=caixaVisivel&&cx.M&&!cx.erro?cx.M:null;
+  const corte=caixa?.ultimoDia>M.today?M.today:caixa?.ultimoDia;
+  const lancs=caixa?caixa.lancs.filter(x=>x.data<=(corte||M.today)):[];
+  const extrato=caixa&&corte?c.extrato({...caixa,lancs,ultimoDia:corte},ano):null;
   const ativos={...mirror,vendas:()=>mirror.vendas().filter(s=>iso(s.dataVenda||s.dataEntrada)<=M.today)};
   const y=c.porAno(ativos,ano,extrato?.ate),a=y.tot;
   const recompor=(items)=>total(items,x=>x.com);
@@ -315,12 +450,13 @@ function indicadores(){
     const tt=nome==='Caixa'?'Saldo no extrato':nome==='Resultado'?'Resultado operacional':nome;
     return `<section class="fx-panel fi-panel fi-facts"><h3>${esc(tt)}</h3>${items.map(o=>`<details data-indicador="${esc(o.n)}"><summary><span>${esc(o.n)}</span><b>${esc(o.v)}</b></summary><p>${esc(o.c)}${o.x?' · '+esc(o.x):''}</p></details>`).join('')}</section>`;
   }).join('');
-  const folga=caixaVisivel?extrato?'Extrato da empresa de '+date(extrato.de)+' a '+date(extrato.ate)+'.':cx.pedindo?'Consultando o resumo do Caixa…':cx.erro?'Não foi possível consultar o Caixa.':'Sem extrato da empresa neste ano.':filtrado?'Retire os filtros de corretor e construtora para consultar os resultados gerais da empresa.':'';
+  const anoLancs=lancs.filter(x=>x.data.startsWith(ano+'-'));
+  const folga=caixaVisivel?extrato?'Extrato de '+date(extrato.de)+' a '+date(extrato.ate)+(extrato.parcial?' · último mês parcial.':'.'):anoLancs.length?'Extrato sem fechamento. Lucros e margens aguardam o fechamento do Caixa.':cx.pedindo?'Consultando o resumo do Caixa…':cx.erro?'Não foi possível consultar o Caixa.':'Sem extrato da empresa neste ano.':filtrado?'Retire os filtros de corretor e construtora para consultar os resultados gerais da empresa.':'';
   const liquidado=Math.max(0,a.rec),falta=Math.max(0,a.com-a.rec);
-  return `<div class="fi-strip fx-strip">${cab}</div>${grafico()}
+  return `<div class="fi-strip fx-strip">${cab}</div>${graficosFinanceiros(ano,ativos,mapa,anoLancs,extrato,filtrado,folga)}${grafico()}
     <section class="fx-panel fi-panel fi-recap"><h2>${nomePeriodo(E.period)}</h2>
     <div class="fi-details">${[
-      ['vendas','Vendas',mes.n.vgv],['gerada','Comissão gerada',br(mes.comissao)],['pagas','Entradas confirmadas',contracts(mes.n.pagas)],['recebido','Recebido pela Fortal',br(mes.recebido)],['planejado','Repasse previsto',br(mes.previsto)]
+      ['vendas','Vendas',mes.n.vgv],['gerada','Comissão gerada',br(mes.comissao)],['pagas','Entradas dos clientes',contracts(mes.n.pagas)],['recebido','Recebido pela Fortal',br(mes.recebido)],['planejado','Repasse previsto',br(mes.previsto)]
     ].map(([k,n,v])=>markup(`data-fx-detalhe="${k}"`,`<span>${n}</span><b>${v} ${arrow}</b>`,'fi-detail')).join('')}</div></section>
     <div class="fi-grid">
       <section class="fx-panel fi-panel"><h2>Divisão das comissões</h2><span class="fx-muted">Vendas ativas de ${ano} · ${br(a.com)} em comissão</span>
@@ -594,6 +730,17 @@ function bind(el){
   el.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b||!allowed())return;
     const d=b.dataset;
+    if(E.ind&&'fiMes' in d){
+      const graf=b.closest('[data-fi-chart]').dataset.fiChart;
+      alterouPeriodo(d.fiMes,'barra');
+      el.querySelector('[data-fi-chart="'+graf+'"] [data-fi-mes="'+d.fiMes+'"]')?.focus({preventScroll:true});return;
+    }
+    if(E.ind&&['n','v','r'].includes(d.fiMix)){
+      E.mix=d.fiMix;compose();
+      el.querySelector('[data-fi-mix="'+E.mix+'"]')?.focus({preventScroll:true});return;
+    }
+    if(E.ind&&'fiGeral' in d){E.broker=E.builder='';filterModel();return;}
+
     if('fxMes' in d){
       alterouPeriodo(d.fxMes,'barra');
       $('fxTrend')?.querySelector('[data-fx-mes="'+d.fxMes+'"]')?.focus({preventScroll:true});return;
