@@ -158,7 +158,7 @@ function model(data,filters={}){
 }
 if(typeof module!=='undefined'&&module.exports){module.exports={snapshot,model,clientDue};return;}
 const $=id=>document.getElementById(id), role=()=>root.RadarApp?.nivel?.(), allowed=()=>['admin','time'].includes(role());
-const fresh=()=>({ind:false,mix:'n',serie:'vgv',period:'',broker:'',builder:'',filter:'aberto',part:'',escopo:'tudo',serieManual:false,age:'',q:'',sort:'',limit:7,analysis:false,ranking:'brokers',rankSort:'vgv',rankSearch:'',rankAll:false,projection:'30',projectionType:'all'});
+const fresh=()=>({ind:false,mix:'n',serie:'vgv',baseRec:'caixa',period:'',broker:'',builder:'',filter:'aberto',part:'',escopo:'tudo',serieManual:false,age:'',q:'',sort:'',limit:7,analysis:false,ranking:'brokers',rankSort:'vgv',rankSearch:'',rankAll:false,projection:'30',projectionType:'all'});
 let E=fresh(),data=null,M=null,visible=[],ranked=[],resume=false;
 const names={baixasSemData:'Recebidas sem data',programado:'Repasses programados',gerada:'Comissão bruta do mês',planejado:'Repasse previsto no mês',prioridades:'Prioridades',clientes:'Clientes em atraso',entrada:'Entradas vencidas',parcela:'Parcelas vencidas',pagas:'Entradas pagas',atraso:'Construtoras em atraso',confirmado:'Construtoras no prazo',pendente:'A receber',semdata:'Repasse sem data',cliente:'Vencimentos em 30 dias',vendas:'Vendas',recebido:'Recebido pela Fortal',aberto:'Comissões em aberto',abertoMes:'Em aberto no mês',historico:'Já recebido · histórico',previsao:'Previsão de recebimentos',indefinido:'Comissões sem data',revisar:'Previsões a revisar',residual:'Saldo sem parcelas'};
 const choices=['baixasSemData','programado','abertoMes','historico','prioridades','gerada','planejado','clientes','entrada','parcela','pagas','atraso','confirmado','semdata','pendente','cliente','vendas','recebido','aberto','previsao','indefinido','revisar','residual'];
@@ -192,7 +192,7 @@ const series={
   vgv:['VGV vendido','Tudo o que foi vendido, como no CRM','vendas'],
   comissao:['Comissão bruta','Comissão gerada pelas vendas','gerada'],
   pagas:['Entradas','Entradas dos clientes na compra dos imóveis · por data de pagamento registrada','pagas'],
-  recebido:['Recebido','Parte da Fortal pela data de recebimento','recebido'],
+  recebido:['Recebido','Parte da Fortal nas parcelas com data de recebimento registrada','recebido'],
   previsto:['Previsão','Parte da Fortal prevista a partir de hoje · inclui valores que dependem do cliente','planejado']
 };
 function anosDisponiveis(){
@@ -223,37 +223,80 @@ function composicaoPrevista(){
     <small>Só “Cliente pagou” também entra em A receber. O cartão reúne todos os prazos, inclusive atrasados e sem data.${ajuste?' Os valores são arredondados separadamente.':''}</small>
   </div>`;
 }
+// Uma única fonte para o ano inteiro. Não somar baixas por venda aos movimentos bancários.
+function caixaRecebido(){
+  if(!allowed()||E.broker||E.builder||!document.querySelector('#nav [data-v="caixa"]'))return null;
+  const contas=root.RadarContas,cx=contas?.caixa?.();
+  if(!cx?.M?.ultimoDia||cx.erro||cx.sem)return null;
+  const corte=iso(cx.M.ultimoDia)<M.today?iso(cx.M.ultimoDia):M.today;
+  const ano=E.period.slice(0,4);
+  const lancs=cx.M.lancs.filter(x=>iso(x.data)&&x.data<=corte&&x.data.startsWith(ano+'-'));
+  if(!lancs.length)return null;
+  const dados=contas.extrato({...cx.M,lancs,ultimoDia:corte},+ano);
+  if(!dados)return null;
+  const meses=new Set(lancs.map(x=>x.data.slice(0,7)));
+  return {dados,meses};
+}
+function detalheCaixa(fonte){
+  const {dados:c,meses}=fonte,i=+E.period.slice(5)-1,tem=meses.has(E.period);
+  const linhas=[
+    ['Receita de intermediação',c.receita[i],c.tot.receita],
+    ['Repasses à equipe e parceiros',-c.corr[i],-c.tot.corr],
+    ['Recebido após repasses',c.lb[i],c.tot.lb,true],
+    ['Gastos e outros ajustes',-c.gastos[i],-c.tot.gastos],
+    ['Resultado operacional',c.ll[i],c.tot.ll,true],
+    ['Retiradas líquidas dos sócios',-c.socios[i],-c.tot.socios],
+    ['Sobra após retiradas',c.ll[i]-c.socios[i],c.tot.ll-c.tot.socios,true]
+  ];
+  const valor=v=>br(Math.round(v*100)/100||0);
+  return `<details class="fi-recebido-conta" open><summary>Do recebido à sobra após retiradas</summary>
+    <table aria-label="Conferência do caixa da Fortal"><thead><tr><th>Caixa</th><th>${monthLabel(E.period)}</th><th>${c.ano}</th></tr></thead>
+    <tbody>${linhas.map(([nome,v,a,dest])=>`<tr class="${dest?'fi-subtotal':''}"><th scope="row">${nome}</th><td>${tem?valor(v):'—'}</td><td>${valor(a)}</td></tr>`).join('')}</tbody></table>
+    <small class="fi-tip">Movimentos do extrato até ${date(c.ate)}. As retiradas já descontam as entradas dos sócios.</small></details>`;
+}
 function grafico(){
-  const k=E.serie,[titulo,legenda,kind]=series[k],ano=E.period.slice(0,4);
-  const lista=M.evolucao,mes=lista.find(z=>z.k===E.period),anterior=lista[+E.period.slice(5)-2]||M.dezembro;
+  const k=E.serie,[titulo,descricao,kind]=series[k],ano=E.period.slice(0,4);
+  const rec=k==='recebido',fonte=rec?caixaRecebido():null,banco=fonte&&E.baseRec==='caixa';
+  const legenda=banco?'Receita da Fortal após repasses a corretores e parceiros, antes dos gastos':descricao;
+  const lista=banco?M.evolucao.map((m,i)=>({...m,recebido:fonte.dados.lb[i],n:{...m.n,recebido:+fonte.meses.has(m.k)}})):M.evolucao;
+  const mes=lista.find(z=>z.k===E.period),anterior=lista[+E.period.slice(5)-2]||(banco?{k:M.dezembro.k,recebido:0}:M.dezembro);
   const elegivel=x=>k==='previsto'?x.k>=M.current:x.k<=M.current;
   const valor=mes[k],ant=anterior[k],real=k!=='previsto',tem=!!mes.n[k],visivel=elegivel(mes);
-  const pico=Math.max(...lista.map(x=>x[k]),0);
+  const pico=Math.max(...lista.map(x=>Math.abs(x[k])),0);
   const unidade=pico?10**Math.floor(Math.log10(pico)):1,escala=pico?Math.ceil(2*pico/unidade)*unidade/2:1;
-  const destaque=tem&&visivel&&ant&&real&&elegivel(anterior)?((valor-ant>0?'+':'')+percentual(valor-ant,ant)+' vs. '+monthLabel(anterior.k)):'';
+  const destaque=tem&&visivel&&ant>0&&real&&elegivel(anterior)?((valor-ant>0?'+':'')+percentual(valor-ant,ant)+' vs. '+monthLabel(anterior.k)):'';
   const rot=x=>Math.abs(x)>=1e6?(x/1e6).toLocaleString('pt-BR',{maximumFractionDigits:2})+' mi':Math.abs(x)>=1000?(x/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' mil':x.toLocaleString('pt-BR',{maximumFractionDigits:2});
-  const eixo=pico?`<div class="fi-y" aria-hidden="true"><span>${rot(escala)}</span><span>${rot(escala/2)}</span><span>0</span></div>`:'';
+  const negativo=lista.some(x=>x[k]<0),zero=negativo?50:0;
+  const eixo=pico?`<div class="fi-y" aria-hidden="true"><span>${rot(escala)}</span><span>${negativo?'0':rot(escala/2)}</span><span>${negativo?rot(-escala):'0'}</span></div>`:'';
   const dados=lista.map((x,i)=>{
     const on=x.k===E.period,parcial=x.k===M.current,off=!elegivel(x),v=x[k],temValor=x.n[k]>0;
     const t=nomePeriodo(x.k)+' · '+titulo+' · '+(off?(real?'Mês futuro':'Mês encerrado'):!temValor?'Sem registros':k==='pagas'&&x.incompletas===x.n[k]?'Valor a conferir':br(v));
-    return markup(`data-fx-mes="${x.k}" aria-pressed="${on}" aria-label="${t}" title="${t}"`,`<span class="fi-via"><i style="height:${Math.min(100,100*v/escala)}%"></i></span>
-      <span>${months[i]}${parcial?'*':''}</span>`,'fi-mes'+(off?' fi-off':'')+(temValor&&v>0?' fi-tem':''));
+    const h=(100-zero)*Math.min(1,Math.abs(v)/escala);
+    return markup(`data-fx-mes="${x.k}" aria-pressed="${on}" aria-label="${t}" title="${t}"`,`<span class="fi-via"><i style="height:${h}%;${negativo?(v<0?'top:50%':'bottom:50%'):''}"></i></span>
+      <span>${months[i]}${parcial?'*':''}</span>`,'fi-mes'+(off?' fi-off':'')+(temValor&&v!==0?' fi-tem':''));
   }).join('');
   const comparativo=!visivel?(real?'Mês futuro':'Mês encerrado'):!tem?(real?'Sem registros no mês':'Sem repasse previsto'):k==='pagas'&&mes.incompletas?count(mes.incompletas,'valor a conferir','valores a conferir'):destaque||count(mes.n[k],k==='vgv'?'venda':'lançamento',k==='vgv'?'vendas':'lançamentos');
-  const totalAno=total(lista,x=>x[k]),tag=k==='pagas'?'Entradas dos clientes · '+ano:real?'Acumulado de '+ano:'Previsão restante · '+ano;
+  const totalAno=total(lista,x=>x[k]),tag=rec?(banco?'Caixa após repasses':'Baixas com data')+' · '+ano:k==='pagas'?'Entradas dos clientes · '+ano:real?'Acumulado de '+ano:'Previsão restante · '+ano;
+  const baixas=total(lista,x=>x.n.recebido),semData=M.summary.baixasSemData.lines;
+  const fonteBotoes=fonte?`<div class="fi-origem-rec" role="group" aria-label="Origem dos recebimentos">${[['caixa','Extrato da Fortal'],['baixas','Por venda']].map(([id,t])=>markup(`data-fx-base="${id}" aria-pressed="${E.baseRec===id}"`,t,'fi-toggle')).join('')}</div>`:'';
+  const detalheMes=banco&&visivel?(tem?destaque||'Após os repasses':'Sem extrato no mês'):rec&&visivel&&!tem?'Sem baixa com data':comparativo;
+  const notaRec=banco?'Extrato até '+date(fonte.dados.ate):count(baixas,'parcela com data','parcelas com data')+' no ano';
+  const rodapeRec=!rec?'':banco?detalheCaixa(fonte):`<div class="fi-tip fi-baixas">${E.builder||E.broker?'O filtro por corretor ou construtora se aplica apenas às vendas. ':''}O acumulado inclui somente as parcelas com data de recebimento. ${fonte?'Esses valores podem já estar no extrato. ':''}${semData?markup('data-fx-detalhe="baixasSemData"',count(semData,'parcela recebida sem data','parcelas recebidas sem data')+' no histórico · conferir '+arrow,'fx-link'):''}</div>`;
   const informadas=total(lista,x=>x.n.pagas-x.incompletas),faltantes=total(lista,x=>x.incompletas);
   const op=Object.entries(series).map(([id,[nome]])=>markup(`data-fx-serie="${id}" aria-pressed="${k===id}"`,nome,'fi-toggle')).join('');
   return `<section id="fxTrend" class="fx-panel fi-trend" aria-labelledby="fiTitulo">
     <div class="fi-title"><div><h2 id="fiTitulo">Evolução mensal · ${ano}</h2><span class="fx-muted">${legenda} · R$</span></div>
     <div class="fi-switch" role="group" aria-label="Medida do gráfico">${op}</div></div>
-    <div class="fi-trend-body"><div class="fi-plot"><div class="fi-chart">${eixo}<div class="fi-bars" role="group" aria-label="${titulo} em ${ano}">${dados}</div>
-    ${pico?'':`<span class="fi-empty-chart">${real?'Sem valores registrados':'Sem repasses previstos'} em ${ano}${E.broker||E.builder?' com esses filtros':''}</span>`}</div>
+    ${fonteBotoes}
+    <div class="fi-trend-body"><div class="fi-plot"><div class="fi-chart${negativo?' fi-negativos':''}">${eixo}<div class="fi-bars" role="group" aria-label="${titulo} em ${ano}">${dados}</div>
+    ${pico?'':`<span class="fi-empty-chart">${rec?(banco?'Saldo de repasses zerado':'Sem baixas com data'):real?'Sem valores registrados':'Sem repasses previstos'} em ${ano}${E.broker||E.builder?' com esses filtros':''}</span>`}</div>
     <small class="fi-tip">Selecione um mês para ver os valores.${ano===M.current.slice(0,4)?' * Mês em andamento.':''}</small></div>
     <div class="fi-spot" aria-live="polite"><div><span>${nomePeriodo(E.period)}</span>
       <b>${!visivel||!tem||k==='pagas'&&mes.incompletas===mes.n[k]?'—':br(valor)}</b>
-      <small>${comparativo}</small></div><div><span>${tag}</span><strong>${k==='pagas'&&!informadas?'—':br(totalAno)}</strong>
-      ${k==='pagas'?`<small>${informadas} de ${informadas+faltantes} com valor${faltantes?' · '+faltantes+' sem valor':''}</small>`:''}</div>
-      ${tem?markup(`data-fx-detalhe="${kind}"`,'Ver lançamentos '+arrow,'fx-link'):''}</div></div>
+      <small>${detalheMes}</small></div><div><span>${tag}</span><strong>${k==='pagas'&&!informadas||rec&&!baixas?'—':br(totalAno)}</strong>
+      ${rec?`<small>${notaRec}</small>`:k==='pagas'?`<small>${informadas} de ${informadas+faltantes} com valor${faltantes?' · '+faltantes+' sem valor':''}</small>`:''}</div>
+      ${banco?button('caixa','Ver no Caixa '+arrow,'fx-link'):tem?markup(`data-fx-detalhe="${kind}"`,'Ver lançamentos '+arrow,'fx-link'):''}</div></div>
+    ${rodapeRec}
     ${k==='previsto'&&tem?composicaoPrevista():''}
     ${k==='pagas'?'<small class="fi-tip">As entradas dos clientes fazem parte do preço dos imóveis. Para ver as comissões que entraram na Fortal, selecione Recebido.</small>':''}
   </section>`;
@@ -282,14 +325,15 @@ function alterouPeriodo(k,origem){
   }
   E.escopo='mes';
   if(origem==='barra')E.serieManual=true;
-  E.filter=E.serieManual?series[E.serie][2]:['recebido','historico'].includes(E.filter)?'recebido':'abertoMes';
+  const noCaixa=E.serie==='recebido'&&E.baseRec==='caixa'&&caixaRecebido();
+  E.filter=noCaixa?'abertoMes':E.serieManual?series[E.serie][2]:['recebido','historico'].includes(E.filter)?'recebido':'abertoMes';
   root.RadarTelas?.definirPeriodo?.(k);
   filterModel();
 }
 function serieSelecionada(k){
   if(!Object.hasOwn(series,k))return;
   E.serie=k;
-  if(!E.ind)select(series[k][2]);
+  if(!E.ind&&!(k==='recebido'&&E.baseRec==='caixa'&&caixaRecebido()))select(series[k][2]);
   E.serieManual=true;
   $('fxTrend').outerHTML=grafico();
   $('fxTrend').querySelector('[data-fx-serie="'+k+'"]')?.focus({preventScroll:true});
@@ -456,7 +500,7 @@ function indicadores(){
   return `<div class="fi-strip fx-strip">${cab}</div>${graficosFinanceiros(ano,ativos,mapa,anoLancs,extrato,filtrado,folga)}${grafico()}
     <section class="fx-panel fi-panel fi-recap"><h2>${nomePeriodo(E.period)}</h2>
     <div class="fi-details">${[
-      ['vendas','Vendas',mes.n.vgv],['gerada','Comissão gerada',br(mes.comissao)],['pagas','Entradas dos clientes',contracts(mes.n.pagas)],['recebido','Recebido pela Fortal',br(mes.recebido)],['planejado','Repasse previsto',br(mes.previsto)]
+      ['vendas','Vendas',mes.n.vgv],['gerada','Comissão gerada',br(mes.comissao)],['pagas','Entradas dos clientes',contracts(mes.n.pagas)],['recebido','Baixas por venda',mes.n.recebido?br(mes.recebido):'—'],['planejado','Repasse previsto',br(mes.previsto)]
     ].map(([k,n,v])=>markup(`data-fx-detalhe="${k}"`,`<span>${n}</span><b>${v} ${arrow}</b>`,'fi-detail')).join('')}</div></section>
     <div class="fi-grid">
       <section class="fx-panel fi-panel"><h2>Divisão das comissões</h2><span class="fx-muted">Vendas ativas de ${ano} · ${br(a.com)} em comissão</span>
@@ -495,17 +539,25 @@ function cardReceber(indicadores=false){
     <span class="fx-under"><span>${dias}</span><span>${prox}</span></span>`;
   return `<section class="fx-tile fx-blue fx-due">${indicadores?markup('data-fx-detalhe="pendente"',corpo,'fx-card'):chip('pendente',corpo,'fx-card')}</section>`;
 }
+function faixaRecebido(){
+  const c=M.summary,month=monthLabel(E.period);
+  const caixa=caixaRecebido();
+  const receb=caixa?.meses.has(E.period)?
+    markup('data-fx-entrada-caixa',`<span>Recebido · ${month} ${arrow}</span><strong>${moneyText(caixa.dados.lb[+E.period.slice(5)-1])}</strong><small>Caixa após repasses</small>`,'fx-metric'):
+    chip('recebido',`<span>Baixas por venda · ${month} ${arrow}</span><strong>${c.recebido.lines?moneyText(c.recebido.emp):'—'}</strong><small>${c.recebido.lines?'Parte da Fortal · com data':'Sem baixa com data'}</small>`,'fx-metric');
+  const m=soldTile(month)+
+    receb+
+    metric('aberto','Em aberto · geral',c.aberto.emp,'Parte da Fortal · '+contracts(c.aberto.n));
+  return `<div class="fx-strip fx-vendido">${m}</div>`;
+}
 function kpis(){
   const c=M.summary,month=monthLabel(E.period);
-  const m=soldTile(month)+
-    metric('recebido','Recebido · '+month,c.recebido.emp,'Parte da Fortal')+
-    metric('aberto','Em aberto · geral',c.aberto.emp,'Parte da Fortal · '+contracts(c.aberto.n));
   const card=(k,color,title,v,d)=>chip(k,`<span class="fx-tag">${title}${arrow}</span><strong>${v}</strong><small>${d}</small>`,'fx-card fx-'+color);
   const unpaid=card('clientes','red','Clientes em atraso',contracts(c.clientes.n),br(c.clientes.emp)+' em comissão Fortal');
   const paid=card('pagas','green','Entradas pagas · '+month,contracts(c.pagas.n),count(M.paidWaiting,'aguarda a construtora','aguardam a construtora'));
   const missing=M.lists.pagas.filter(x=>x.value==null).length;
   const entryTotal=missing&&missing===c.pagas.lines?'Valor a conferir':(missing?'Parcial · ':'')+moneyText(c.pagas.value)+(missing?'':' de entrada');
-  return `<div class="fx-strip fx-vendido">${m}</div>
+  return `${faixaRecebido()}
   <div class="fx-cards">
     <section class="fx-tile fx-red">${unpaid}<div class="fx-split">${chip('entrada',count(c.entrada.n,'entrada','entradas'))}${chip('parcela',count(c.parcela.lines?total(M.lists.parcela,x=>x.ps.length):0,'parcela','parcelas'))}</div></section>
     <section class="fx-tile fx-green">${paid}<div class="fx-under">${entryTotal}</div></section>
@@ -516,15 +568,15 @@ function carteira(){
   const s=M.summary;
   const mensal=E.escopo==='mes',ab=mensal?'abertoMes':'aberto',rec=mensal?'recebido':'historico';
   const resumo=(k,nome,cor)=>markup(`data-fx-saldo="${k}" aria-pressed="${E.filter===k}"`,
-    `<span>${nome} ${arrow}</span><strong>${br(s[k].emp)}</strong><small>Bruta ${br(s[k].com)}</small>`,'fi-balance '+cor);
+    `<span>${nome} ${arrow}</span>${k==='recebido'&&!s[k].lines?'<strong>—</strong><small>Sem baixa com data</small>':`<strong>${br(s[k].emp)}</strong><small>Bruta ${br(s[k].com)}</small>`}`,'fi-balance '+cor);
   const escopo=(k,nome)=>markup(`data-fx-escopo="${k}" aria-pressed="${E.escopo===k}"`,nome,'fi-toggle');
-  const aviso=mensal?'Em aberto pela previsão de repasse. Recebidas pela data da baixa.':
+  const aviso=mensal?'Em aberto pela previsão de repasse. Recebidas por venda apenas quando há data da baixa.':
     'Os repasses programados são previsões. A entrada paga não confirma as demais parcelas.';
   const saldo=!mensal&&s.residual.lines?chip('residual','Revisar saldo sem parcelas · '+br(s.residual.value)+' brutos','fx-link'):'';
   return `<section class="fi-wallet" aria-label="Comissões">
     <div class="fi-title"><h3>Comissões · parte da Fortal</h3><div class="fi-switch" role="group" aria-label="Período das comissões">
     ${escopo('tudo','Todo o período')+escopo('mes',monthLabel(E.period))}</div></div>
-    <div class="fi-balances">${resumo(ab,'Em aberto','fi-blue')+resumo(rec,'Já recebido','fi-green')}</div>
+    <div class="fi-balances">${resumo(ab,'Em aberto','fi-blue')+resumo(rec,mensal?'Baixas por venda':'Já recebido','fi-green')}</div>
     <small>${aviso}</small>${saldo}
     ${!mensal&&s.baixasSemData.lines&&['historico','baixasSemData'].includes(E.filter)?chip('baixasSemData',count(s.baixasSemData.lines,'baixa sem data','baixas sem data')+' · conferir','fx-link'):''}</section>`;
 }
@@ -754,6 +806,13 @@ function bind(el){
       select(d.fxEscopo==='mes'?(rec?'recebido':'abertoMes'):(rec?'historico':'aberto'));E.serieManual=false;
       el.querySelector('[data-fx-escopo="'+d.fxEscopo+'"]')?.focus({preventScroll:true});return;
     }
+    if('fxEntradaCaixa' in d){
+      E.baseRec='caixa';serieSelecionada('recebido');jump($('fxTrend'));return;
+    }
+    if('fxBase' in d&&['caixa','baixas'].includes(d.fxBase)){
+      E.baseRec=d.fxBase;serieSelecionada('recebido');
+      $('fxTrend').querySelector('[data-fx-base="'+d.fxBase+'"]')?.focus({preventScroll:true});return;
+    }
     if('fxSerie' in d){serieSelecionada(d.fxSerie);return;}
     if('fxDetalhe' in d){
       if(d.fxDetalhe==='previsao'){E.projection='30';E.projectionType='all';}
@@ -770,7 +829,7 @@ function bind(el){
     if('exPart' in d){E.serie='vgv';$('fxTrend').outerHTML=grafico();select('vendas',!b.closest('#fxQueue'),d.exPart);return;}
     if('exFilter' in d){
       const tipo=Object.keys(series).find(k=>series[k][2]===d.exFilter);
-      if(tipo){E.serie=tipo;$('fxTrend').outerHTML=grafico();}
+      if(tipo){E.serie=tipo;if(tipo==='recebido')E.baseRec='baixas';$('fxTrend').outerHTML=grafico();}
       select(d.exFilter,!b.closest('#fxQueue'));return;
     }
     if('exRoute' in d){route(d.exRoute);return;}
@@ -812,7 +871,7 @@ function bind(el){
     }
     if(id==='fxKind'){
       const tipo=Object.keys(series).find(k=>series[k][2]===v);
-      if(tipo){E.serie=tipo;$('fxTrend').outerHTML=grafico();}
+      if(tipo){E.serie=tipo;if(tipo==='recebido')E.baseRec='baixas';$('fxTrend').outerHTML=grafico();}
       select(v);
     }
     if(id==='fxAge'||id==='fxOrder'){if(id==='fxAge')E.age=v;else E.sort=v;E.limit=7;$('fxQueueRows').innerHTML=queueRows();}
@@ -824,7 +883,11 @@ function clear(){
   document.body.classList.remove('exec-ativo','exec-detalhes');
 }
 root.addEventListener('radar-resultado',()=>{
-  if(M&&E.ind&&allowed()&&document.body.dataset.tela==='overview')compose();
+  if(!M||!allowed()||document.body.dataset.tela!=='overview')return;
+  if(E.ind){compose();return;}
+  const faixa=$('fortalExecutivo')?.querySelector('.fx-strip.fx-vendido');
+  if(faixa)faixa.outerHTML=faixaRecebido();
+  if(E.serie==='recebido'&&$('fxTrend'))$('fxTrend').outerHTML=grafico();
 });
 // chegou venda do CRM ou a lista dele: o VGV do mês muda na hora
 root.addEventListener('radar-crm',()=>{if(document.body.dataset.tela==='overview'&&$('fortalExecutivo'))root.FortalExecutivo.desenhar();});
