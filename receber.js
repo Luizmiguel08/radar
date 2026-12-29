@@ -742,6 +742,7 @@ CEL.addEventListener('change', () => { if($('raReceber') && document.body.datase
 
 window.RadarReceber = {
   etapa, confirmacao,
+  registrosIA(){ const t=telas(); return ['admin','time'].includes(nivel())&&t?.motor ? registros(t) : null; },
   desenhar(){ try{ desenhar(); }catch(e){ console.error(e); } },
   // abre a tela já numa lista ('falta', 'vencida' ou 'avencer'), com a busca preenchida se vier um nome
   abrir(aba, q, filtro){ Object.assign(E,INICIO,{situacao:FILTROS[aba]?aba:'tudo'}); if(ABAS.some(a => a[0] === aba)) E.aba = aba; E.q = q || ''; E.filtro=filtro||null; E.aberto = filtro&&filtro.selected||''; if(filtro&&filtro.grupo)E.abre[filtro.grupo]=true; const t = telas(); if(t && t.ir) t.ir('receber'); },

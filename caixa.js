@@ -1051,6 +1051,16 @@ function instDoRadar(){ const t = raiz.RadarTelas; if(!t || !t.motor || typeof t
 /* Previsão de caixa (Visão geral e aba Caixa): o caixa montado com os lançamentos do motor. Só leitura. */
 async function previsao(fonte, hoje, inst){ const M = await garantir(fonte, hoje); return M ? projecao(M, Array.isArray(inst) ? inst : instDoRadar(), hoje) : null; }
 
-raiz.RadarCaixa = {abrir, resumo, modelo, previsao, encerrarBanco};
+// Prévia local no assistente. O PDF nunca é anexado a uma escrita do Caixa.
+async function extratoAssistente(file){
+  const perfil=raiz.RadarApp?.nivel?.();
+  if(!['admin','time'].includes(perfil) || !file || file.size>40e6 || !/\.pdf$/i.test(file.name)) throw erroLeitura('Escolha um extrato PDF do Nubank PJ de até 40 MB.');
+  const pdf=await carregarPdfjs();
+  const r=lerLinhas(await linhasDoPdf(pdf,new Uint8Array(await file.arrayBuffer())));
+  if(perfil!==raiz.RadarApp?.nivel?.())throw Error();
+  await comIds(r.lancamentos);
+  return r;
+}
+raiz.RadarCaixa = {abrir, resumo, modelo, previsao, encerrarBanco, extratoAssistente};
 
 })(typeof window !== 'undefined' ? window : globalThis);

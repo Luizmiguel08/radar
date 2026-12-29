@@ -156,6 +156,7 @@ function irParaHash(){
 window.addEventListener('hashchange', irParaHash);
 
 /* ---------- atualização automática ---------- */
+let validadoNoRadar = false;
 let rodando = null, deNovo = false, ultimaCompleta = 0, timer = null;
 async function atualizar(forcar){
   if(!codigo) return;
@@ -167,6 +168,7 @@ async function atualizar(forcar){
       if(r && r.ok === false){ acessoRecusado(r); return; }
       if(r.nivel && sessao && (r.nivel !== sessao.nivel || (r.corretor || null) !== (sessao.corretor || null))){ trocouNivel(); return; }
       aplicar(r);
+      validadoNoRadar = true;
       if(r.completo) ultimaCompleta = Date.now();
       estadoConexao(true);
       if(Date.now() - vgvCrm.em > 6e5) carregarVgv();
@@ -544,12 +546,19 @@ function mostrarGate(modo, opts){
 
 /* ---------- saída e troca de acesso ---------- */
 function limparSessao(){
+  validadoNoRadar = false;
+  window.FortalAssistente?.encerrar?.();
   window.FortalExecutivo?.limpar?.();
   window.RadarCaixa?.encerrarBanco?.();
   [K.codigo, K.nivel, K.cache, K.corretor, 'radar-last-access'].forEach(k => LS.del(k));
 }
 function acessoRecusado(r){
-  if(r && r.erro === 'bloqueado'){ estadoConexao(false); return; }
+  if(r && r.erro === 'bloqueado'){
+    validadoNoRadar=false;
+    window.FortalAssistente?.encerrar?.();
+    estadoConexao(false);
+    return;
+  }
   limparSessao();
   location.replace(location.pathname + '?saiu=codigo');
 }
@@ -559,7 +568,7 @@ window.addEventListener('storage', e=>{
     location.reload();
   }
 });
-function trocouNivel(){ LS.del(K.cache); location.reload(); }
+function trocouNivel(){ validadoNoRadar=false; window.FortalAssistente?.encerrar?.(); LS.del(K.cache); location.reload(); }
 function confirmar(titulo, texto, sim){
   return new Promise(res => {
     const f = document.createElement('div');
@@ -1282,6 +1291,11 @@ function iniciar(){
 }
 window.RadarApp = {
   sair,
+  // O chat só lê depois da primeira sincronização confirmada nesta sessão.
+  estadoAssistente(){
+    const ok = iniciado && codigo && validadoNoRadar && LS.get(K.codigo)===codigo && ['admin','time'].includes(nivel());
+    return {pronto:!!(ok && est.carregado), online:est.online, atualizadoEm:est.atualizadoEm, nivel:nivel()};
+  },
   entrarComoCorretor(){ mostrarGate('corretor', {voltar: true, nota: 'O acesso atual continua até o PIN ser aceito.'}); },
   async definirPin(nome, pin){
     try{ await escrever('radar_definir_pin', {p_nome: nome, p_pin: pin, p_quem: operador()}); atualizarLogo(200); return true; }
