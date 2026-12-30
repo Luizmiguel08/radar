@@ -147,6 +147,7 @@ function montar(t){
       else if(b === 'aguardando') idade = venc ? dias(venc, hoje) : 0;
       const dref = p.pago ? (p.dataPago || '') : (p.dataRecebimento || '');
       const it = {p, s, sc, v, b, idade, venc, dref, nParc, rotulo: p.fluxo ? p.tipo : p.aDefinir ? (p.tipo === 'Financiamento' ? 'No financiamento' : 'Falta o cronograma') : p.idx === 0 && !p.semEntrada ? 'Entrada' : `${p.tipo} de ${nParc}`};
+      it.mesRepasse=REPASSES.has(b)?window.RadarReceber?.mesRepasse?.(s,p):'';
       itens.push(it); v.itens.push(it);
     }
   }
@@ -155,6 +156,7 @@ function montar(t){
 // ignorar: 'corretor' ou 'construtora' deixa esse filtro de fora (para a conta de cada um na lista do filtro)
 function filtrar(D, ignorar){
   const [de, ate] = intervalo(C.periodo, D.hoje, C.de, C.ate);
+  const mensal=['referencia','mes','mes-1','prox-mes'].includes(C.periodo);
   const q = C.q.trim(); const qn = nz(q);
   const cmp = q.match(/^([<>])\s*([\d.,]+)$/); const cmpV = cmp ? parseFloat(cmp[2].replace(/\./g, '').replace(',', '.')) : null;
   const qnum = parseFloat(q.replace(/\./g, '').replace(',', '.'));
@@ -164,8 +166,12 @@ function filtrar(D, ignorar){
     if(ignorar !== 'construtora' && C.construtoras.size && !C.construtoras.has(nz(s.construtora))) return false;
     if(C.tipo === 'entrada' && !(p.idx === 0 && !p.semEntrada)) return false;
     if(C.tipo === 'parcela' && (p.idx === 0 && !p.semEntrada)) return false;
-    if(de && !(it.dref && it.dref >= de)) return false;
-    if(ate && !(it.dref && it.dref <= ate)) return false;
+    if(mensal && it.mesRepasse){
+      if(it.mesRepasse!==de.slice(0,7))return false;
+    }else{
+      if(de && !(it.dref && it.dref >= de)) return false;
+      if(ate && !(it.dref && it.dref <= ate)) return false;
+    }
     if(q){
       if(cmp) return cmp[1] === '>' ? p.comissao > cmpV : p.comissao < cmpV;
       const hay = nz([s.cliente, s.corretor, s.construtora, s.empreendimento, s.unidade, it.rotulo, repasseProgramado(p) ? 'Repasse programado' : '', dmy(p.dataRecebimento), dmy(p.dataCliente), dmy(p.dataClientePagou), p.dataPago ? dmy(p.dataPago) : '', BALDE[it.b].rot].join(' | '));
@@ -481,6 +487,7 @@ function quando(it, hoje){
   const {p, b} = it;
   if(b === 'revisar' && repasseProgramado(p)) return `<b>${p.dataRecebimento ? dm(p.dataRecebimento) : 'sem data'}</b><small>conferir repasse</small>`;
   if(b === 'revisar') return '<b>A conferir</b><small>Ver contrato</small>';
+  if(REPASSES.has(b)&&p.diaAConfirmar&&p.dataRecebimento)return `<b>${p.dataRecebimento.slice(5,7)}/${p.dataRecebimento.slice(0,4)}</b><small>dia a confirmar</small>`;
   if(b === 'atrasado') return `<b>${dm(p.dataRecebimento)}</b><small class="atr">atrasada ${pl(it.idade, 'dia', 'dias')}</small>`;
   if(b === 'cliente') return `<b>${dm(p.dataCliente)}</b><small class="cli">venceu há ${pl(it.idade, 'dia', 'dias')}</small>`;
   if(b === 'aguardando') return `<b>${dm(it.venc)}</b>${it.idade > 0 ? `<small class="atr">entrada venceu há ${pl(it.idade, 'dia', 'dias')}</small>` : it.idade === 0 ? '<small>entrada vence hoje</small>' : `<small>entrada vence em ${pl(-it.idade, 'dia', 'dias')}</small>`}`;
@@ -506,7 +513,7 @@ function linha(it, hoje, tudo){
   return `<li class="rc-l${sel}${marcada ? ' marcada' : ''}" data-id="${esc(s.id)}" data-idx="${p.idx}"${ck ? ' data-ck="1"' : ''}>`
     + (ck ? `<div class="q ck"><label class="rc-ck"><input type="checkbox" data-ck${marcada ? ' checked' : ''} aria-label="${esc(`Marcar ${it.rotulo} de ${s.cliente || 'cliente'}`)}"></label><div>${quando(it, hoje)}</div></div>` : `<div class="q">${quando(it, hoje)}</div>`)
     + `<div class="cl"><button type="button" class="rc-nome" data-abrir>${esc(s.cliente || 'Sem nome')}</button><small>${quem(s)}</small></div>`
-    + `<div class="tp">${tp}${agu ? `<small>comissão toda da venda</small>` : p.valorCliente && !repasseProgramado(p) ? `<small>${p.clientePagou ? 'cliente pagou' : 'cliente paga'} ${R2(p.valorCliente)}</small>` : ''}</div>`
+    + `<div class="tp">${tp}${it.mesRepasse&&it.mesRepasse!==it.dref.slice(0,7)?'<small>Fechamento · '+mesNome(it.mesRepasse)+'</small>':''}${agu ? `<small>comissão toda da venda</small>` : p.valorCliente && !repasseProgramado(p) ? `<small>${p.clientePagou ? 'cliente pagou' : 'cliente paga'} ${R2(p.valorCliente)}</small>` : ''}</div>`
     + (tudo ? `<div class="st">${tagDe(it)}</div>` : '')
     + `<div class="vl"><b>${R2(valor)}</b><small>${sub}</small></div>`
     + `<div class="ac">${a && !C.marcar ? `<button type="button" class="btn sm" data-acao="${a.acao}">${a.rot}</button>` : ''}</div>`
@@ -1047,6 +1054,8 @@ function painel(D){
       if(parcelaDeCliente(p) && !p.programado && !p.aDefinir) bts.push(`<button type="button" class="btn sm ghost" data-acao="ajustarData">Ajustar data</button>`);
     } else bts.push(`<button type="button" class="btn sm ghost" data-acao="desfazer">Desfazer recebimento</button>`);
     const dl = [];
+    if(it.mesRepasse&&it.mesRepasse!==it.dref.slice(0,7))dl.push(['Fechamento de cobrança',mesNome(it.mesRepasse)]);
+    if(p.diaAConfirmar&&!p.pago)dl.push(['Previsão mensal','Dia a confirmar. A data serve apenas como referência do mês.']);
     // pagamento programado: a data é a do portal da construtora, não a do cliente
     const prog = repasseProgramado(p);
     if(prog){

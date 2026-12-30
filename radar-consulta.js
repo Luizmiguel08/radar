@@ -104,7 +104,8 @@ function intencao(t,entidade,ant){
  if(/\b(fix[ao]s?|recorrentes?|contas mensais)\b/.test(t))return 'fixos';
  if(/\b(invest\w*|investi)\b/.test(t)&&(categoria.test(t)||/\bmeta\b/.test(t))&&!/\b(caixinha|rdb)\b/.test(t))return 'gastos';
  const vendaNoBanco=banco&&!gasto&&(/\b(comiss\w*|repasse\w*|venda|cliente|unidade)\b/.test(t)&&!!entidade||/\bcomiss\w* (?:de|do|da) [a-z]/.test(t));
- if(/\b(concili\w*|duplic\w*|batem|bateu|diverg\w*|confer\w*|fechamento)\b/.test(t)&&!vendaNoBanco&&(banco||gasto||!vendas&&!entidade))return 'conciliacao';
+ const fechamentoReceber=/\bfechamento\b/.test(t)&&/\b(a receber|falta receber)\b/.test(t);
+ if(/\b(concili\w*|duplic\w*|batem|bateu|diverg\w*|confer\w*|fechamento)\b/.test(t)&&!vendaNoBanco&&(banco||gasto||!vendas&&!entidade&&!fechamentoReceber))return 'conciliacao';
  if(/\b(caixinha|aportes?|invest\w+|resgat\w+|rdb|aplicacoes|aplicacao|aplicamos)\b/.test(t)&&!/\b(aportes? dos socios)\b/.test(t))return 'investimentos';
  if(!/\b(lucro|resultado operacional|ll)\b/.test(t)&&/\b(socios?|retirad\w+|retiramos|pro labore|distribuicao de lucro\w*)\b/.test(t))return 'retiradas';
  if(/\b(ll|lucro\w*|lucr\w+|resultado operacional|resultado (?:do|de|da)|margem|resultado liquido|sobrou|sobra|faturamento|faturamos|receita bruta|receita liquida|dre|rentabilidade)\b/.test(t))return 'lucro';

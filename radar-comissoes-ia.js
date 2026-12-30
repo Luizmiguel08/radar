@@ -28,7 +28,7 @@ const ignorar=new Set((meses+' '+[
   'construtoras conta contrato contratos corretor corretora corretores credito cronograma custo da dados das data de dela dele demais depois descricao',
   'dessa desse desta deste detalhar detalhe detalhes deu deve devem devemos dia dias do dos e ela ele em empreendimento',
   'empresa entra entrada entradas entrou equipe eram essa esse esta estamos estao este existe falar falta faltam faltando faltou fechado',
-  'fechados fica fim financeiro foi foram fortal gente geral gostaria havia historico hoje identificar imovel individual integral inteira ja juros',
+  'fechados fechamento fica fim financeiro foi foram fortal gente geral gostaria havia historico hoje identificar imovel individual integral inteira ja juros',
   'lancamento lider liquida maior mais me melhor menor menos mes meses meu minha mostra mostrando mostrar na nao nas negocio',
   'nessa nesse nesta neste no nome nos nossa nosso nova novo o obra onde ontem operacao os ou outra outro',
   'paga pagamento pagamentos pagar pagaram pagas pago pagos pagou para parcela parcelado parcelas parte passado pela pelas pelo pelos pendencias',
@@ -185,6 +185,10 @@ function comissoes(filtro,registros,periodo,estado,hoje,txt){
   const somenteRepasse=/\b(a receber|repasse|repasses|construtora|construtoras|cliente (?:ja )?pagou|pagaram|entrada (?:paga|confirmada)|cobrar)\b/.test(txt)&&!/\b(em aberto|abert[ao]s?|tudo|clientes em atraso)\b/.test(txt);
   const soEntradaConfirmada=tipo==='pendentes'&&/\b(entrada|entradas|sinal)\b/.test(txt)&&/\b(pagou|pagaram|paga|pagas|confirmada|confirmadas)\b/.test(txt);
   const semDataPedida=/\bsem data\b/.test(txt);
+  // O mês do fechamento só agrupa repasses já confirmados. O prazo continua em pr/ref.
+  const porData=/\b(agenda|calendario|cronograma|previs\w*|projec\w*|venc\w*|com prazo|data|datas|dias?|hoje|ontem|amanha|quando)\b/.test(txt);
+  const porFechamento=periodo.mes&&!porData&&(tipo==='pendentes'||tipo==='comissoes');
+  const fechamentoDiferente=x=>porFechamento&&devido(x)&&/^\d{4}-(?:0[1-9]|1[0-2])$/.test(x.mesRepasse)&&x.mesRepasse!==x.ref?.slice(0,7);
   const todos=registros.filter(x=>ids.has(x.s.id)).map(x=>baixado(x)&&x.pg>hoje?{...x,sit:'invalida'}:x);
   const selecionados=todos.filter(x=>{
     if(soEntradaConfirmada&&(!entradaPaga(x.s)||x.p.idx!==0||!devido(x)))return false;
@@ -193,8 +197,8 @@ function comissoes(filtro,registros,periodo,estado,hoje,txt){
     if(tipo==='recebidas')return baixado(x)&&periodo.no(x.pg);
     if(tipo==='atrasos')return periodo.no(x.ref)&&(apenasCliente?atrasoCliente(x,hoje):somenteRepasse?x.sit==='atraso':x.sit==='atraso'||atrasoCliente(x,hoje));
     if(tipo==='previsao')return aberto(x)&&x.pr&&x.pr>=hoje&&periodo.no(x.pr);
-    if(tipo==='pendentes')return aberto(x)&&(somenteRepasse?devido(x):true)&&periodo.no(x.ref);
-    return periodo.no(x.ref);
+    if(tipo==='pendentes'&&(!aberto(x)||somenteRepasse&&!devido(x)))return false;
+    return periodo.no(fechamentoDiferente(x)?x.mesRepasse:x.ref);
   });
   const recebidas=selecionados.filter(baixado),abertas=selecionados.filter(aberto),faltam=abertas.filter(devido);
   const late=faltam.filter(x=>x.sit==='atraso');
@@ -254,6 +258,7 @@ function comissoes(filtro,registros,periodo,estado,hoje,txt){
   listar('Dependem do cliente',dependem.filter(x=>x.sit!=='revisar'));
   listar('Conferir cadastro',dependem.filter(x=>x.sit==='revisar').concat(conferir));
   const notas=[junta('Receber e cobrar',periodo.rotulo,selecionados.length&&qtd)+'. Valores em destaque por parcela são brutos. As baixas são do Radar e não comprovam o crédito no banco.'];
+  if(faltam.some(fechamentoDiferente))notas.push('A receber segue o mês de fechamento. A previsão de cada repasse mostra o prazo real.');
   if(tipo==='previsao')notas.push('Só entram repasses com previsão de hoje em diante.');
   if(semData)notas.push(pl(semData,'baixa sem data','baixas sem data')+(periodo.mes?' fora do período.':' no histórico.'));
   if(conferir.length||periodo.mes&&todos.some(x=>x.sit==='invalida'))notas.push('Baixas com data futura foram excluídas dos recebimentos.');

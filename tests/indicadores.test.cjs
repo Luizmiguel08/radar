@@ -206,3 +206,134 @@ test('atalho semanal termina no domingo e não recupera dias já passados',()=>{
   assert.deepEqual(Array.from(cr.intervalo('ateDom',hoje)),[hoje,'2027-01-03']);
   assert.deepEqual(Array.from(cr.intervalo('ateDom','2027-01-03')),['2027-01-03','2027-01-03']);
 });
+
+// Tudo fictício. O prazo normal da construtora é de sete dias. Os dois
+// repasses pertencem ao mesmo grupo da fila e só o primeiro foi antecipado
+// no fechamento, sem alterar nenhum prazo ou registrar uma baixa.
+function vendaComFechamento(extra={}) {
+  return venda('ciclo',[],{
+    entrada:120, parcela:104, comissaoManual:112,
+    dataVenda:'2026-12-18',dataEntrada:'2026-12-29',
+    clientePagou:{1:{pago:true,data:'2026-12-30'}},
+    fechamentoRepasse:{0:{mes:'2026-12',previsto:'2027-01-05'}},
+    ...extra
+  });
+}
+
+test('fechamento excepcional é por parcela. A previsão financeira conserva o dia e o mês reais',()=>{
+  const v=vendaComFechamento(),antes=JSON.stringify(v);
+  const {t,model,r}=ambiente([v]);
+  for(const [periodo,idx,prazo,valor] of [
+    ['2026-12',0,'2027-01-05',30],['2027-01',1,'2027-01-06',26]
+  ]){
+    const m=model(periodo);
+    assert.equal(m.summary.pendente.emp,valor,periodo);
+    assert.equal(m.summary.pendente.com,valor*2);
+    assert.equal(m.summary.confirmado.emp,valor);
+    assert.equal(m.summary.atraso.emp,0);
+    assert.equal(m.summary.aberto.emp,56);
+    const x=m.lists.pendente[0];
+    assert.equal(x.idx,idx);
+    assert.equal(x.ref,prazo);
+    assert.deepEqual(Array.from(x.ps,p=>p.idx),[idx]);
+    const fila=r.fila(t,periodo).L.falta;
+    assert.equal(fila.length,1);
+    assert.equal(fila[0].emp,valor);
+    assert.equal(fila[0].ref,prazo);
+  }
+  assert.equal(model('2026-12').summary.planejado.emp,0);
+  assert.equal(model('2027-01').summary.planejado.emp,56);
+  assert.deepEqual(Array.from(t.motor.schedule(v).list,p=>p.dataRecebimento),['2027-01-05','2027-01-06']);
+  assert.equal(JSON.stringify(v),antes);
+});
+
+test('painel e cronograma por referência isolam a mesma parcela em cada fechamento',()=>{
+  const {c,cr,t}=ambiente([vendaComFechamento()]);
+  const L=c.lancamentos(t),D=cr.montar(t);
+  cr.estado.periodo='referencia';
+  cr.estado.balde='falta';
+  for(const [periodo,idx,valor] of [['2026-12',0,30],['2027-01',1,26]]){
+    t.definirPeriodo(periodo);
+    const d=c.doMes(L,c.mesDe(periodo,hoje),hoje);
+    assert.equal(d.emp,valor,'painel '+periodo);
+    assert.deepEqual(Array.from(d.certo,x=>x.p.idx),[idx]);
+    const F=cr.filtrar(D), totais=cr.contar(F).falta;
+    assert.equal(totais.empresa,valor,'cronograma '+periodo);
+    assert.equal(totais.valor,valor*2);
+    assert.deepEqual(Array.from(cr.daSituacao(F),x=>x.p.idx),[idx]);
+  }
+});
+
+test('clique em A receber e Cobranças mantém o fechamento escolhido e exibe o prazo original',()=>{
+  for(const [periodo,idx,prazo,valor] of [
+    ['2026-12',0,'05/01/2027','30,00'],['2027-01',1,'06/01/2027','26,00']
+  ]){
+    const {t,fx,nos,clicar}=ambiente([vendaComFechamento()]);
+    t.definirPeriodo(periodo);
+    fx.desenhar();
+    clicar({exFilter:'pendente'});
+    assert.ok(nos.fxResultCount.textContent.endsWith(valor),periodo);
+    assert.ok(nos.fxQueueRows.innerHTML.includes(prazo));
+    clicar({exRoute:'fila'});
+    const tela=nos.raReceber.innerHTML;
+    const linhas=Array.from(tela.matchAll(/<li data-cli="([^"]+)"/g),m=>m[1]);
+    assert.deepEqual(linhas,['r:ciclo:'+idx],periodo);
+    assert.ok(tela.includes(prazo));
+    assert.ok(tela.includes(valor));
+  }
+});
+
+test('mudar o prazo invalida o fechamento anterior e retirar a confirmação não libera repasse',()=>{
+  const alterada=vendaComFechamento({dataEntrada:'2026-12-28'});
+  const {model,t,c,cr}=ambiente([alterada]);
+  assert.equal(t.motor.schedule(alterada).list[0].dataRecebimento,'2027-01-04');
+  assert.equal(model('2026-12').summary.pendente.emp,0);
+  assert.equal(model('2027-01').summary.pendente.emp,56);
+  assert.equal(c.doMes(c.lancamentos(t),c.mesDe('2026-12',hoje),hoje).emp,0);
+  assert.equal(cr.contar(cr.filtrar(cr.montar(t))).falta.n,0);
+  const retirada=ambiente([vendaComFechamento({entradaPaga:false,clientePagou:{}})]);
+  for(const k of ['2026-12','2027-01']) assert.equal(retirada.model(k).summary.pendente.n,0);
+});
+
+test('baixa real prevalece sobre fechamento e previsão sem reabrir o repasse em janeiro',()=>{
+  const v=vendaComFechamento({comissaoManual:100,recebimentos:{0:{pago:true,dataPago:hoje,valor:48}}});
+  const {t,c,r,cr,model}=ambiente([v]);
+  const dez=model('2026-12'), jan=model('2027-01');
+  assert.equal(dez.summary.pendente.emp,0);
+  assert.equal(dez.summary.recebido.emp,24);
+  assert.equal(jan.summary.recebido.emp,0);
+  assert.equal(jan.summary.pendente.emp,26);
+  assert.equal(jan.summary.aberto.emp,26);
+  assert.equal(r.fila(t,'2026-12').L.falta.length,0);
+  const d=c.doMes(c.lancamentos(t),c.mesDe('2026-12',hoje),hoje);
+  assert.equal(d.emp,0);
+  assert.equal(d.entrouEmp,24);
+  const T=cr.contar(cr.filtrar(cr.montar(t)));
+  assert.equal(T.falta.n,0);
+  assert.equal(T.recebido.empresa,24);
+});
+
+test('um mês indicativo aparece sem promessa de dia no cartão e na lista',()=>{
+  const v=venda('mensal',[['2027-02-28',80]]);
+  v.programado[0].diaAConfirmar=true;
+  const {t,fx,nos,model}=ambiente([v]);
+  t.definirPeriodo('2027-02');fx.desenhar();
+  assert.equal(model('2027-02').summary.pendente.com,80);
+  assert.equal(model('2027-03').summary.pendente.com,0);
+  assert.match(nos.fxQueueRows.innerHTML,/dia a confirmar/i);
+  assert.doesNotMatch(nos.fxQueueRows.innerHTML,/Até 28\/02\/2027/);
+  assert.match(nos.fortalExecutivo.innerHTML,/Dia a confirmar/);
+});
+
+test('calendário e previsão mantêm os prazos reais mesmo com antecipação do fechamento',()=>{
+  const {t,c,model}=ambiente([vendaComFechamento()]);
+  const L=c.lancamentos(t);
+  const dez=c.doMes(L,c.mesDe('2026-12',hoje),hoje);
+  const jan=c.doMes(L,c.mesDe('2027-01',hoje),hoje);
+  assert.equal(dez.dd['05'].p,0);
+  assert.equal(jan.dd['05'].p,60);
+  assert.equal(dez.agenda.length,0);
+  assert.equal(jan.agenda.length,2);
+  assert.equal(model('2026-12').summary.abertoMes.emp,30);
+  assert.equal(model('2027-01').summary.abertoMes.emp,26);
+});

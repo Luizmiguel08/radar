@@ -53,7 +53,7 @@ test('menu direto mantém a carteira geral, mas o cartão e seu clique apontam a
   assert.match(cartao(),/A receber · jan\/27.*R\$ 10,01.*No prazo <b>R\$ 10,01.*Parte da Fortal <b>R\$ 5,01/);
   clicar('[data-sit]',{sit:'falta'});
   assert.deepEqual(linhas(),['r:a:2']);
-  assert.match(html(),/value="pr" selected>Repasse previsto/);
+  assert.match(html(),/value="pr" selected>Fechamento do repasse/);
   assert.match(html(),/value="2027-01" selected/);
   assert.match(html(),/1 venda · R\$ 10,01.*Comissão bruta na seleção.*Parte da Fortal <b>R\$ 5,01/);
   t.periodo=()=>({ano:2026,mes:12});
@@ -171,7 +171,7 @@ test('atalho transfere período, equipe e situação. Somatórios e linhas acomp
   assert.deepEqual(linhas(),['r:a:3','r:a:4','r:a:1']);
   assert.match(html(),/1 venda · R\$ 30,03.*Parte da Fortal <b>R\$ 15,03/);
   assert.match(html(),/Em atraso <b>R\$ 20,02.*No prazo <b>R\$ 10,01/);
-  assert.match(html(),/value="pr" selected>Repasse previsto/);
+  assert.match(html(),/value="pr" selected>Fechamento do repasse/);
   assert.match(html(),/value="2026-12" selected/);
   clicar('[data-recorte]',{recorte:'atraso'});
   assert.deepEqual(linhas(),['r:a:3','r:a:4']);
@@ -184,6 +184,70 @@ test('atalho transfere período, equipe e situação. Somatórios e linhas acomp
   clicar('[data-limpar]');
   assert.match(html(),/Todos os meses/);
   assert.doesNotMatch(html(),/data-remover-equipe/);
+});
+
+test('fechamento exige previsão válida e idêntica, confirmação do cliente e ausência de baixa',()=>{
+  const s=venda('f'),p=s.list[2],{r}=montar(s);
+  const previsto=p.dataRecebimento;
+  s.fechamentoRepasse={2:{previsto,mes:'2026-12'}};
+  assert.equal(r.mesRepasse(s,p),'2026-12');
+  assert.equal(r.mesRepasse(s,{...p,pago:true}),'2027-01');
+  assert.equal(r.mesRepasse(s,{...p,dataRecebimento:'2027-01-06'}),'2027-01');
+  assert.equal(r.mesRepasse({...s,clientePagou:{}},p),'2027-01');
+  assert.equal(r.mesRepasse({...s,clientePagou:{2:{pago:true,auto:true}}},p),'2027-01');
+  for(const mes of ['2026-00','2027-13','2027-1','0000-01','2026-12-01',{},null]){
+    s.fechamentoRepasse[2]={previsto,mes};
+    assert.equal(r.mesRepasse(s,p),'2027-01');
+  }
+  for(const d of ['2027-02-29','2026-04-31','2027-13-01','sem data','',null]){
+    s.fechamentoRepasse[2]={previsto:d,mes:'2026-12'};
+    assert.equal(r.mesRepasse(s,{...p,dataRecebimento:d}),'');
+  }
+});
+
+test('exceção aparece uma única vez no fechamento e mantém o prazo no cronograma e no assistente',()=>{
+  const s=venda('f'),p=s.list[2];
+  s.fechamentoRepasse={2:{previsto:p.dataRecebimento,mes:'2026-12'}};
+  p.diaAConfirmar=true;
+  const {r,t,html,clicar,selecionar,cartao,linhas}=montar(s);
+  r.desenhar();
+  assert.match(cartao(),/dez\/26 · Fechamento.*R\$ 40,04.*Parte da Fortal <b>R\$ 20,04/);
+  clicar('[data-sit]',{sit:'falta'});
+  assert.deepEqual(linhas(),['r:f:3','r:f:4','r:f:1','r:f:2']);
+  assert.match(html(),/05\/01\/2027.*Fechamento · dez\/26.*Dia a confirmar · data de referência do mês/);
+  clicar('[data-abre]',{abre:'r:f:2'});
+  assert.match(html(),/Mês de fechamento/);
+  selecionar('mes','2027-01');
+  assert.deepEqual(linhas(),[]);
+  selecionar('base','cronograma');
+  assert.deepEqual(linhas(),['r:f:2']);
+  assert.match(cartao(),/jan\/27 · Cronograma.*R\$ 10,01/);
+  selecionar('base','ref');
+  assert.deepEqual(linhas(),['r:f:2']);
+  const reg=r.registrosIA().find(x=>x.p===p);
+  assert.deepEqual([reg.pr,reg.ref,reg.mesRepasse,reg.sit,reg.dias],['2027-01-05','2027-01-05','2026-12','espera',-16]);
+  const x=r.fila(t,'2026-12').L.falta.find(y=>y.grupo==='prazo');
+  assert.deepEqual(Array.from(x.ps,q=>q.idx),[1,2]);
+  assert.equal(r.fila(t,'2027-01').L.falta.length,0);
+  r.abrir('falta','',{executivo:true,mes:'2026-12',selected:x.k,id:s.id,tipo:x.tipo,grupo:x.grupo,ref:x.ref});
+  assert.match(html(),/Fechamento de .*prazo original em 05\/01\/2027.*Dia a confirmar/);
+  assert.deepEqual(Array.from(html().matchAll(/data-idx="(\d+)"/g),m=>m[1]),['1','2']);
+});
+
+test('mudar o fechamento mantém atrasos e dias pela previsão original e caduca ao reprogramar',()=>{
+  const s=venda('f'),p=s.list[3];
+  s.fechamentoRepasse={3:{previsto:p.dataRecebimento,mes:'2027-03'}};
+  const {r,t,html,linhas}=montar(s);
+  r.abrir('atraso','',{mes:'2027-03',base:'pr'});
+  assert.deepEqual(linhas(),['r:f:3']);
+  assert.match(html(),/10\/12\/2026.*10 dias de atraso.*Fechamento · mar\/27/);
+  assert.doesNotMatch(html(),/Dia a confirmar/);
+  const [x]=r.fila(t,'2027-03').L.falta;
+  assert.deepEqual([x.ref,x.dias,x.idx,x.grupo],['2026-12-10',10,3,'atrasou']);
+  p.dataRecebimento='2026-12-11';
+  r.desenhar();
+  assert.deepEqual(linhas(),[]);
+  assert.equal(r.registrosIA().find(x=>x.p===p).mesRepasse,'2026-12');
 });
 
 test('voltar a todos os meses e recuperar o mês do atalho preserva filtros até sair da aba',()=>{

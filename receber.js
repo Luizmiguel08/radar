@@ -26,6 +26,7 @@ const prazoEntrada = cfg => { const n = Math.round(Number(cfg && cfg.prazoEntrad
 const vencEntrada = (s, hoje, p) => (s.entradaCombinada && s.entradaCombinada.data) || s.dataEntrada || addD(s.dataVenda || hoje, p);
 const quemPaga = (t, s) => { const f = RG ? RG.ficha(t.config(), s.construtora) : null; return f && f.quem && (s.programado && s.programado.length || s.jeito === 'cronograma') ? f.quem : ''; };
 const nomeDa = p => p.idx === 0 && !p.semEntrada ? 'Entrada' : p.tipo;
+const diaProvisorio='Dia a confirmar · data de referência do mês';
 const parcelaProgramada=p=>p.programado&&!p.boleto&&(p.idx>0||p.semEntrada);
 const semEntrada=p=>p.semEntrada&&(p.fluxo||parcelaProgramada(p))&&!p.saldoFluxo;
 const totalParcela=(ps,campo)=>moeda(S(ps,p=>moeda(p[campo])));
@@ -33,7 +34,7 @@ const totalParcela=(ps,campo)=>moeda(S(ps,p=>moeda(p[campo])));
 // Não modificar a linha original: ela também alimenta a carteira completa.
 function recorteRepasse(x,mes,hoje){
   if(x.lista!=='falta')return x;
-  const ps=mes?x.ps.filter(p=>valida(p.dataRecebimento).slice(0,7)===mes):x.ps;
+  const ps=mes?x.ps.filter(p=>mesRepasse(x.s,p)===mes):x.ps;
   if(!ps.length)return null;
   const p=ps[0],ref=valida(p.dataRecebimento);
   const pagou=valida(vinculaEntrada(p)?x.s.dataEntrada:x.s.clientePagou?.[p.idx]?.data)||
@@ -346,7 +347,7 @@ function aberta(x, t, emFicha=false){
     ].filter(Boolean).join(' ');
   // mais de uma parcela ou mais de uma unidade: a baixa é uma por uma
   const cada = um ? '' : ys.flatMap(y => (x.tipo === 'entrada' ? [y.ps[0]] : y.ps).map(q => { const d = x.lista === 'falta' ? q.dataRecebimento : q.dataCliente, uni = ys.length > 1 ? `un. ${esc(unidade(y.s.unidade, y.s.construtora) || '?')}` : '';
-    return `<div class="rb-cada"><span>${[uni, x.tipo === 'entrada' && uni ? '' : esc(nomeDa(q))].filter(Boolean).join(', ')}<small>${R2(x.tipo === 'entrada' ? y.com : moeda(q.comissao))}${x.tipo !== 'entrada' && d ? `, ${dia(d, R.hoje)}` : ''}</small></span>${pode ? baixa(y, q) : ''}</div>`; })).join('');
+    return `<div class="rb-cada"><span>${[uni, x.tipo === 'entrada' && uni ? '' : esc(nomeDa(q))].filter(Boolean).join(', ')}<small>${R2(x.tipo === 'entrada' ? y.com : moeda(q.comissao))}${x.tipo !== 'entrada' && d ? `, ${dia(d, R.hoje)}` : ''}${x.lista==='falta'&&q.diaAConfirmar===true?' · Dia a confirmar':''}</small></span>${pode ? baixa(y, q) : ''}</div>`; })).join('');
   const bts = [msg ? `<a class="cheia" data-zap href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp</a><button type="button" data-copia="${k}">${E.copiou === x.k ? 'Copiada' : 'Copiar'}</button>` : '',
     pode && semCrono ? `<button type="button" class="ouro" data-crono="${esc(x.s.id)}">Pôr o cronograma</button>` : '', pode && um ? baixa(x, p, semCrono ? 'Recebi uma parte' : '') : '',
     pode && um && x.lista === 'vencida' && !p.boleto ? `<button type="button" data-faz="novaData" data-id="${esc(x.s.id)}" data-idx="${p.idx}">Nova data</button>` : '',
@@ -365,11 +366,16 @@ function ficha(t){
   const vl=x.tipo==='entrada'?Number(s.entrada):x.ps.every(p=>Number(p.valorCliente)>0)?S(x.ps,p=>Number(p.valorCliente)):0;
   const dado=(titulo,valor)=>`<div><dt>${titulo}</dt><dd>${esc(valor)}</dd></div>`;
   const etapa=aguardando?dado('Repasse previsto',x.ref?dmy(x.ref):'Sem data'):dado(x.lista==='vencida'?'Valor vencido do cliente':'Valor do cliente',vl>0?R2(vl):'A conferir');
+  const ajustes=aguardando?x.ps.map(p=>{
+    const mes=mesRepasse(s,p);
+    return mes&&mes!==p.dataRecebimento.slice(0,7)?'Fechamento de '+mesTxt(mes)+' · prazo original em '+dmy(p.dataRecebimento):'';
+  }).filter(Boolean):[];
+  if(aguardando&&x.ps.some(p=>p.diaAConfirmar===true))ajustes.push(diaProvisorio);
   return navegar+`<article class="rb-ficha" data-cli="${esc(x.k)}">
       <header><span class="${emAtraso?'al':'ou'}">${rotulo}</span><h1>${esc(bonito(s.cliente)||'Cliente sem nome')}</h1>
       <p>${esc(projeto||'Sem empreendimento')} · Corretor ${esc(bonito(s.corretor)||'não informado')}</p></header>
       <dl>${etapa}${dado('Comissão bruta',R2(x.com))}${dado('Parte da Fortal',R2(x.emp))}</dl>
-      <div class="rb-etapa">${estado(x,t,R.hoje)}</div>
+      <div class="rb-etapa">${estado(x,t,R.hoje)}${[...new Set(ajustes)].map(a=>`<p><b>${esc(a)}</b></p>`).join('')}</div>
       ${aberta(x,t,true)}
     </article>`;
 }
@@ -389,7 +395,7 @@ const CLASSES = {
   revisar:['A revisar','amber','Revisar venda']
 };
 const FILTROS = {tudo:'Todas as situações',aberto:'Total em aberto',falta:'A receber',cliente:'Depende do cliente',vencida:'Vencidas do cliente',avencer:'A vencer em 30 dias',semdata:'Repasse sem data',sembaixa:'Recebidas sem data',datas:'Conferir datas',...Object.fromEntries(Object.entries(CLASSES).map(([k,v])=>[k,v[0]]))};
-const DATAS = {ref:'Data da etapa',dc:'Parcela do cliente',cp:'Pagamento do cliente',pr:'Repasse previsto',pg:'Comissão recebida'};
+const DATAS = {ref:'Data da etapa',dc:'Parcela do cliente',cp:'Pagamento do cliente',pr:'Fechamento do repasse',cronograma:'Repasse previsto no cronograma',pg:'Comissão recebida'};
 const EXPLICA = {
   atraso:'O cliente pagou. <b>A data prevista já passou</b> e a Fortal ainda não registrou o repasse.',
   espera:'O cliente pagou. O repasse está previsto <b>para hoje ou para uma data futura</b>. Se estiver <b>sem data</b>, confirme a previsão com a construtora.',
@@ -415,8 +421,20 @@ function confirmacao(s,p){
   const c=s.clientePagou?.[p.idx];
   return !!(c?.pago&&!c.auto);
 }
+// O fechamento muda apenas a competência de um repasse em aberto. Ao
+// alterar o prazo, retirar a confirmação ou dar baixa, vale a data real.
+function mesRepasse(s,p){
+  const d=p.dataRecebimento;
+  if(typeof d!=='string'||!valida(d))return '';
+  const data=new Date(d+'T00:00:00Z');
+  if(!Number.isFinite(data.getTime())||data.toISOString().slice(0,10)!==d)return '';
+  const f=s.fechamentoRepasse?.[p.idx];
+  return !p.pago&&f?.previsto===d&&typeof f.mes==='string'&&/^(?!0000)\d{4}-(?:0[1-9]|1[0-2])$/.test(f.mes)&&confirmacao(s,p)
+    ?f.mes:d.slice(0,7);
+}
 const cliente = s=>(RG?.nomeLimpo ? RG.nomeLimpo(s.cliente) : String(s.cliente||'').trim())||'Sem nome';
 const pagoCliente = x=>(x.sit==='atraso'||x.sit==='espera')&&x.confirmado;
+const fechamentoAjustado=x=>pagoCliente(x)&&x.mesRepasse&&x.mesRepasse!==x.pr.slice(0,7);
 const emCliente = x=>['entrada','parcela','futuro'].includes(x.sit);
 const contas = xs=>pl(new Set(xs.map(x=>x.s.id)).size,'venda','vendas');
 const duracao = x=>x.dias>0?pl(x.dias,'dia','dias')+' atrás':x.dias===0?'Hoje':'Em '+pl(-x.dias,'dia','dias');
@@ -473,7 +491,7 @@ function registros(t){
         sit==='parcela'||sit==='entrada'&&!porEntrada&&dc&&dc<hoje?'Vencida sem confirmação':
         sit==='futuro'||sit==='entrada'&&!porEntrada&&dc?'A vencer':sit==='entrada'?'Aguarda entrada':'A conferir';
       X.push({k:'r:'+s.id+':'+p.idx,s,sc,p,ps:[p],alerta:alertaData(s,sit,dc,pr,pg),sit,dona,ref,dc,cp,pr,pg,valor,nome,situacao,confirmado,lista,grupo,tipo,pagou:cp,
-        dias:ref?dias(ref,hoje):0,com:moeda(p.comissao),emp:moeda(p.empresa)});
+        mesRepasse:mesRepasse(s,p),dias:ref?dias(ref,hoje):0,com:moeda(p.comissao),emp:moeda(p.empresa)});
     }
   }
   return X;
@@ -521,7 +539,8 @@ function modelo(t){
     (!E.filtro?.builder||nome(x.s.construtora)===E.filtro.builder));
   const grupos=[...new Set(tudo.map(x=>x.dona))].sort((a,b)=>(b==='JRA')-(a==='JRA')||a.localeCompare(b,'pt-BR'));
   const anos=new Set(C.anos(t,tudo));
-  for(const d of [E.mes,...tudo.map(x=>x[E.base])]){
+  const dataBase=(x,base)=>base==='pr'&&pagoCliente(x)?x.mesRepasse:base==='cronograma'?x.pr:x[base];
+  for(const d of [E.mes,...tudo.map(x=>dataBase(x,E.base))]){
     const ano=Number(d?.slice(0,4));
     if(ano>=1900&&ano<2200)anos.add(ano);
   }
@@ -529,14 +548,14 @@ function modelo(t){
   if(E.grupo&&!grupos.includes(E.grupo))grupos.push(E.grupo);
   const filtradas=tudo.filter(x=>(!E.grupo||x.dona===E.grupo)&&
     (!q||nz([x.s.cliente,x.s.corretor,x.dona,x.s.construtora,x.s.unidade,x.s.empreendimento,x.nome].join(' ')).includes(q)));
-  const periodo=(base,mes)=>mes?filtradas.filter(x=>(x[base].slice(0,7)||'sem')===mes):filtradas;
+  const periodo=(base,mes)=>mes?filtradas.filter(x=>(dataBase(x,base).slice(0,7)||'sem')===mes):filtradas;
   const escopo=periodo(E.base,E.mes);
   const seleciona=sit=>escopo.filter(x=>combina(x,sit,hoje));
   const selecionadas=seleciona(E.situacao),linhas=ordenadas(selecionadas);
   // A aba começa com a carteira completa. Só o cartão de repasses já aponta
   // para o mês do painel. O clique reutiliza exatamente o recorte exibido.
   const mes=E.mes||(E.todosMeses?'':mesAtalho(t));
-  const base=porRepasse(E.situacao)&&E.mes?E.base:'pr';
+  const base=(porRepasse(E.situacao)||E.base==='cronograma')&&E.mes?E.base:'pr';
   const repasses={mes,base,linhas:periodo(base,mes).filter(pagoCliente)};
   return {hoje,grupos,meses,seleciona,selecionadas,linhas,repasses};
 }
@@ -591,15 +610,15 @@ function baixar(t){
   pintar();
 }
 
-const repasseMensal=()=>E.base==='pr'&&E.mes&&E.mes!=='sem';
+const repasseMensal=()=>['pr','cronograma'].includes(E.base)&&E.mes&&E.mes!=='sem';
 function cartao(m,k){
   const [rot,tom]=CLASSES[k]||[FILTROS[k],'blue'];
   if(k==='falta'){
-    const {linhas,mes,base}=m.repasses, mensal=base==='pr'&&mes&&mes!=='sem';
+    const {linhas,mes,base}=m.repasses, mensal=['pr','cronograma'].includes(base)&&mes&&mes!=='sem';
     const quando=mes==='sem'?'Sem data':mes?rotuloCurto(mes):'Todos os meses';
     const atrasos=linhas.filter(x=>x.sit==='atraso'), aguardando=linhas.filter(x=>x.sit==='espera');
     return `<button type="button" data-sit="falta" data-tom="blue" aria-pressed="${E.situacao===k}">
-      <span>${rot} · ${quando}<i aria-hidden="true">›</i></span><strong>${R2(soma(linhas))}</strong>
+      <span>${rot} · ${quando}${mensal?(base==='pr'?' · Fechamento':' · Cronograma'):''}<i aria-hidden="true">›</i></span><strong>${R2(soma(linhas))}</strong>
       <small class="rc-composicao"><span class="${atrasos.length?'rc-vencido':''}">Em atraso <b>${R2(soma(atrasos))}</b></span>
       <span>${mensal?'No prazo':'Aguardando'} <b>${R2(soma(aguardando))}</b></span>
       <span>Parte da Fortal <b>${R2(somaFortal(linhas))}</b></span></small></button>`;
@@ -625,7 +644,8 @@ function mais(x,t){
     ${detalhe('Construtora',x.dona)}
     ${detalhe('Parcela do cliente',x.dc?dmy(x.dc):'Sem data')}
     ${detalhe('Pagamento do cliente',x.cp?dmy(x.cp):x.situacao)}
-    ${detalhe('Repasse previsto',x.pr?dmy(x.pr):'Sem data')}
+    ${detalhe('Repasse previsto',(x.pr?dmy(x.pr):'Sem data')+(x.p.diaAConfirmar===true?' · '+diaProvisorio:''))}
+    ${fechamentoAjustado(x)?detalhe('Mês de fechamento',mesTxt(x.mesRepasse)):''}
     ${detalhe('Recebido pela Fortal',x.pg?dmy(x.pg):x.p.pago?'Sem data':'Em aberto')}
     </dl>${x.alerta?`<p><b>${esc(x.alerta)}.</b> Confira a data no contrato antes de cobrar ou dar baixa.</p>`:`<p>${proximo}</p>`}${inativo?btn:aberta(x,t)}</div>`;
 }
@@ -647,7 +667,9 @@ function item(x,t){
       <span class="rc-pessoa"><b>${esc(cliente(s))}</b><small>${esc(projeto)}</small></span>
       <span class="rc-etapa"><b>${x.sit==='espera'&&repasseMensal()?'Repasse no prazo':rot}</b><small>${esc(info)}</small>${x.alerta?`<small class="rc-alerta">${esc(x.alerta)}</small>`:''}</span>
       <span class="rc-cliente"><b>${esc(nome)}</b><small>${x.sit==='programado'?'Cronograma da construtora':valor>0?R2(valor):'Valor a conferir'}</small></span>
-      <span class="rc-data">${repasse?'<small class="rc-previsto">Repasse previsto</small>':''}<b>${data}</b><small>${esc(obs)}</small></span>
+      <span class="rc-data">${repasse?'<small class="rc-previsto">Repasse previsto</small>':''}<b>${data}</b><small>${esc(obs)}</small>
+        ${fechamentoAjustado(x)?`<small class="rc-alerta">Fechamento · ${rotuloCurto(x.mesRepasse)}</small>`:''}
+        ${repasse&&p.diaAConfirmar===true?`<small class="rc-alerta">${diaProvisorio}</small>`:''}</span>
       <span class="rc-valor"><b>${R2(x.com)}</b><small>${esc(valorCom)}</small></span>
       <span class="rc-acao">${on?'Fechar':x.alerta?'Conferir datas':acao} <i aria-hidden="true">${on?'−':'+'}</i></span>
     </button>${on?mais(x,t):''}</li>`;
@@ -665,8 +687,8 @@ function painel(t){
   const periodo=E.mes?mesTxt(E.mes)+' · '+DATAS[E.base]:'Todos os meses';
   const recorte=[E.filtro?.broker&&'Corretor · '+E.filtro.broker,E.filtro?.builder&&'Construtora · '+E.filtro.builder].filter(Boolean).join('   /   ');
   const explica=E.situacao==='falta'&&repasseMensal()
-    ?'O cliente pagou. A Fortal ainda não registrou o recebimento dos repasses previstos para <b>'+esc(mesTxt(E.mes))+'</b>.'
-    :E.situacao==='espera'&&repasseMensal()?'O cliente pagou. O repasse está previsto para hoje ou para uma data futura no mês selecionado.'
+    ?'O cliente pagou. A Fortal ainda não registrou o recebimento dos repasses '+(E.base==='pr'?'do fechamento de ':'previstos no cronograma para ')+'<b>'+esc(mesTxt(E.mes))+'</b>. O prazo original determina o atraso.'
+    :E.situacao==='espera'&&repasseMensal()?'O cliente pagou. O prazo original de repasse vence hoje ou em uma data futura.'
     :EXPLICA[E.situacao];
   const recortes=[['falta','A receber','blue'],['atraso','Em atraso','red'],['espera',repasseMensal()?'No prazo':'Aguardando','blue'],['semdata','Sem data','amber']];
   const atalhos=recortes.some(([k])=>k===E.situacao)?`<div class="rc-recortes" role="group" aria-label="Filtrar repasses">${recortes.map(([k,nome,cor])=>{
@@ -702,7 +724,7 @@ function painel(t){
     </div>
     <div class="rc-strip" role="group" aria-label="Comissão bruta em aberto">${['falta','programado','cliente','revisar','aberto'].map(k=>cartao(m,k)).join('')}</div>
     <div class="rc-cards" role="group" aria-label="Comissão bruta por situação">${['entrada','parcela','futuro','recebido'].map(k=>cartao(m,k)).join('')}</div>
-    <div class="rc-legenda">Os indicadores mostram a comissão bruta. Em “A receber”, confira também a parte da Fortal e o período do repasse. Clique em um indicador para ver os lançamentos.</div>
+    <div class="rc-legenda">Os indicadores mostram a comissão bruta. “A receber” também mostra a parte da Fortal. Para conferir os prazos originais, filtre por “Repasse previsto no cronograma”.</div>
     ${avisos?`<div class="rc-avisos" role="group" aria-label="Conferência do período">${avisos}</div>`:''}
     <section class="rc-box">
       <div class="rc-bar">
@@ -822,7 +844,7 @@ function ligar(el){
 CEL.addEventListener('change', () => { if($('raReceber') && document.body.dataset.tela === 'receber') pintar(); });
 
 window.RadarReceber = {
-  etapa, confirmacao, recorteRepasse,
+  etapa, confirmacao, mesRepasse, recorteRepasse,
   registrosIA(){ const t=telas(); return ['admin','time'].includes(nivel())&&t?.motor ? registros(t) : null; },
   desenhar(){ try{ desenhar(); }catch(e){ console.error(e); } },
   // abre a tela já numa lista ('falta', 'vencida' ou 'avencer'), com a busca preenchida se vier um nome

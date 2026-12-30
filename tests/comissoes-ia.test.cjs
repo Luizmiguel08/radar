@@ -87,6 +87,78 @@ test('Mantém o cliente do diálogo e o mês usa a data certa para cada série',
   assert.match(b.resumo,/Não encontrei baixa/);
   assert.match(pergunta('A receber da Solaris',{intencao:'pendentes'}).indicadores[0].valor,/1\.200,00/);
 });
+function fechamentoDeDezembro(data=hoje){
+  const x=venda(1);
+  x.linhas[1].dataRecebimento='2027-01-05';
+  x.fechamentoRepasse={1:{mes:'2026-12',previsto:'2027-01-05'},2:{mes:'2026-12',previsto:'2027-01-20'}};
+  const {t,pergunta}=carregar([x]);
+  t.hoje=()=>data;
+  return pergunta;
+}
+test('A receber usa o fechamento mensal e anual, sem antecipar a parcela não confirmada',()=>{
+  const pergunta=fechamentoDeDezembro();
+  for(const mes of ['2026-12','2026']){
+    const r=pergunta('A receber',{intencao:'pendentes',mes});
+    assert.match(r.indicadores[0].valor,/600,00/);
+    assert.match(r.indicadores[1].valor,/300,00/);
+    assert.equal(linhas(r).length,1);
+    assert.match(linhas(r)[0].detalhe,/05\/01\/2027/);
+    assert.match(r.nota,/fechamento/i);
+    const abertas=pergunta('Comissões em aberto',{intencao:'pendentes',mes});
+    assert.match(abertas.indicadores[2].valor,/600,00/);
+    const geral=pergunta('Comissões',{mes});
+    assert.match(geral.indicadores[0].valor,/2\.000,00/);
+    assert.match(geral.indicadores[3].valor,/600,00/);
+  }
+  for(const mes of ['2027-01','2027']){
+    assert.equal(linhas(pergunta('A receber',{intencao:'pendentes',mes})).length,0);
+    const abertas=pergunta('Comissões em aberto',{intencao:'pendentes',mes});
+    assert.equal(linhas(abertas).length,1);
+    assert.equal(linhas(abertas)[0].idx,2);
+  }
+});
+test('O fechamento não altera agenda, vencimentos, previsões, baixas nem atrasos',()=>{
+  const pergunta=fechamentoDeDezembro();
+  for(const texto of ['Agenda a receber','A receber com vencimento','A receber prevista','A receber dia 5']){
+    const r=pergunta(texto,{intencao:'pendentes',mes:'2027-01'});
+    assert.equal(linhas(r).length,1,texto);
+    assert.equal(linhas(r)[0].idx,1);
+  }
+  const prev=pergunta('Previsão',{intencao:'previsao',mes:'2027-01'});
+  assert.match(prev.indicadores[0].valor,/1\.000,00/);
+  assert.match(prev.indicadores[2].valor,/300,00/);
+  const baixas=pergunta('Recebidas',{intencao:'recebidas',mes:'2026-12'});
+  assert.match(baixas.indicadores[0].valor,/2\.000,00/);
+  const depois=fechamentoDeDezembro('2027-02-01');
+  const atrasos=mes=>linhas(depois('Repasses em atraso',{intencao:'atrasos',mes,hoje:'2027-02-01'}));
+  assert.equal(atrasos('2026-12').length,0);
+  assert.equal(atrasos('2027-01').length,1);
+});
+test('Sem mês de fechamento, A receber mantém a referência da etapa',()=>{
+  const {ctx,pergunta}=carregar([venda(1)]);
+  const rs=ctx.RadarReceber.registrosIA();
+  for(const mesRepasse of [undefined,'','2026-13']){
+    ctx.RadarReceber.registrosIA=()=>rs.map(x=>({...x,mesRepasse}));
+    assert.equal(linhas(pergunta('A receber',{intencao:'pendentes',mes:'2026-12'})).length,1);
+  }
+});
+test('A receber no fechamento consulta repasses e preserva a conciliação do Caixa',async()=>{
+  const x=venda(1);
+  x.linhas[1].dataRecebimento='2027-01-05';
+  x.fechamentoRepasse={1:{mes:'2026-12',previsto:'2027-01-05'}};
+  const {ctx}=carregar([x]);
+  ctx.RadarApp.estadoAssistente=()=>({pronto:true,nivel:'admin'});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','radar-consulta.js'),'utf8'),ctx);
+  const {responder,planejar}=ctx.FortalConsulta;
+  for(const pergunta of ['A receber no fechamento de dezembro de 2026','Comissões a receber no fechamento de 2026']){
+    const r=await responder(pergunta);
+    assert.equal(r.estado?.intencao,'pendentes',pergunta);
+    assert.match(r.indicadores[0].valor,/600,00/);
+    assert.match(linhas(r)[0].detalhe,/05\/01\/2027/);
+  }
+  assert.equal(planejar('Fechamento do Caixa de dezembro de 2026').intencao,'conciliacao');
+  assert.equal(planejar('A receber em 05/01/2027').titulo,'Qual período?');
+});
 test('Data futura e ausência de data não entram no recebido mensal',()=>{
   const x=venda(1),y=venda(2,'Fulano');
   x.linhas[0].dataPago='';y.linhas[0].dataPago='2026-12-31';

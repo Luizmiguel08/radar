@@ -372,9 +372,9 @@ function rua(Y, x0, x1, yb, cols, cabe, op, grua){
 /* ---------- mês ---------- */
 function falas(M, D){
   const atrasoEmp = S(D.certo.filter(x => x.p.dataRecebimento < B.hoje), x => x.p.empresa);
-  if(M.atual) return {titulo: `Na conta da Fortal em ${M.nome}`, cab: `${cap(M.nome)} na conta`, um: 'Já entrou para a Fortal', falta: 'Falta entrar',
+  if(M.atual) return {titulo: `Na conta da Fortal em ${M.nome}`, cab: `${cap(M.nome)} na conta`, um: 'Já entrou para a Fortal', falta: 'A receber no fechamento',
     faltaS: atrasoEmp > .5 ? [`${R0(atrasoEmp)} já ${D.certo.filter(x => x.p.dataRecebimento < B.hoje).length === 1 ? 'atrasou' : 'atrasaram'}`, 'al'] : [D.certo.length ? 'Tudo dentro do prazo' : 'Nada certo por receber', ''], pode: `se os clientes pagarem as entradas até ${dm(M.fim)}`};
-  if(M.passou) return {titulo: `Entrou para a Fortal em ${M.nome}`, cab: M.titulo, um: 'Entrou para a Fortal', falta: 'Ficou para trás',
+  if(M.passou) return {titulo: `Entrou para a Fortal em ${M.nome}`, cab: M.titulo, um: 'Entrou para a Fortal', falta: 'Fechamento em aberto',
     faltaS: D.certo.length ? [`${pl(D.certo.length, 'pagamento ainda não entrou', 'pagamentos ainda não entraram')}`, 'al'] : [D.entrou.length ? 'Tudo o que era certo entrou' : 'Sem repasses confirmados no mês', ''], pode: `se os clientes pagarem as entradas de ${M.nome}`};
   return {titulo: `Certo para ${M.nome}`, cab: M.titulo, um: 'Já entrou para a Fortal', falta: `Certo para ${M.nome}`, faltaS: [D.certo.length ? 'O cliente já pagou, falta a construtora' : 'Nada certo ainda para o mês', ''], pode: `se os clientes pagarem as entradas de ${M.nome}`};
 }
@@ -387,10 +387,10 @@ function figuras(M, D, F, comEntrou, semCerto){
     + (M.passou && !nA ? '' : `<div data-pode><span class="k">Pode entrar ainda</span><span class="v">${rm(D.entEmp)}</span><small>${nA ? F.pode : 'Nenhuma entrada vence no mês'}</small></div>`);
 }
 function chega(M, D){
-  const xs = D.certo.filter(x => x.p.dataRecebimento >= B.hoje), g = new Map(); xs.forEach(x => { const k = x.p.dataRecebimento; if(!g.has(k)) g.set(k, []); g.get(k).push(x); });
+  const xs = D.agenda.filter(x => x.p.dataRecebimento >= B.hoje), g = new Map(); xs.forEach(x => { const k = x.p.dataRecebimento; if(!g.has(k)) g.set(k, []); g.get(k).push(x); });
   if(M.passou) return '';
   const li = [...g].map(([d, ys]) => { const um = ys.length === 1, pj = [...new Set(ys.map(y => bonito(y.s.construtora)))];
-    return `<li><button type="button" class="in-lin" ${um ? `data-ir="venda:${esc(ys[0].s.id)}:${ys[0].p.idx}"` : 'data-ver="emp"'}><span class="in-dt"><b>${+d.slice(8, 10)}</b><small>${d === B.hoje ? 'hoje' : SEM[pd(d).getDay()]}</small></span><span class="q"><b>${um ? esc(obra(ys[0].s)) : `${ys.length} pagamentos`}</b><span>${um ? esc(curtoNome(ys[0].s.corretor)) : esc(pj.join(', '))}</span></span><span class="vl">${R0(S(ys, y => y.p.comissao))}</span></button></li>`; }).join('');
+    return `<li><button type="button" class="in-lin" ${um ? `data-ir="venda:${esc(ys[0].s.id)}:${ys[0].p.idx}"` : 'data-ver="agenda"'}><span class="in-dt"><b>${+d.slice(8, 10)}</b><small>${d === B.hoje ? 'hoje' : SEM[pd(d).getDay()]}</small></span><span class="q"><b>${um ? esc(obra(ys[0].s)) : `${ys.length} pagamentos`}</b><span>${um ? esc(curtoNome(ys[0].s.corretor)) : esc(pj.join(', '))}</span></span><span class="vl">${R0(S(ys, y => y.p.comissao))}</span></button></li>`; }).join('');
   return `<section class="in-sec" data-bloco="chega"><div class="in-cab"><h2>${M.atual ? 'Chega até o fim do mês' : `Chega em ${M.nome}`}</h2></div>${li ? `<ul>${li}</ul>` : `<p class="in-vazio">Nada certo para chegar ${M.atual ? 'até o fim do mês' : `em ${M.nome}`}. ${D.ent.length ? 'Há entradas de clientes por vencer.' : ''}</p>`}</section>`;
 }
 // a mesma mensagem que o app monta em Cobranças, para uma cobrança só
@@ -443,9 +443,10 @@ function diaADia(M, D){
 // a lista por trás de cada número, com o "Abrir" que leva para a venda
 function lista(M, D){
   const c = E.lista, porData = (a, b) => a.p.dataRecebimento.localeCompare(b.p.dataRecebimento); let tit = '', sub = '', xs = [], dt, tag = () => '', c1 = 'Comissão', c2 = 'Da Fortal', v1 = x => x.p.comissao, v2 = x => x.p.empresa, rot = 'Prazo', bt = '';
-  const prazo = x => { const d = x.p.dataRecebimento; if(d < B.hoje) return `<span class="in-tag al">${pl(dias(d, B.hoje), 'dia', 'dias')} de atraso</span>`; if(d === B.hoje) return '<span class="in-tag hj">prazo hoje</span>'; const m = B.t.motor; return `<span class="in-tag">${esc(x.p.programado ? 'cronograma' : m.regra && m.textoRegra ? m.textoRegra(m.regra(x.s.construtora)).toLowerCase() : '')}</span>`; };
+  const prazo = x => { const d = x.p.dataRecebimento; if(x.p.diaAConfirmar&&!x.p.pago) return '<span class="in-tag">dia a confirmar</span>'; if(d < B.hoje) return `<span class="in-tag al">${pl(dias(d, B.hoje), 'dia', 'dias')} de atraso</span>`; if(d === B.hoje) return '<span class="in-tag hj">prazo hoje</span>'; const m = B.t.motor; return `<span class="in-tag">${esc(x.p.programado ? 'cronograma' : m.regra && m.textoRegra ? m.textoRegra(m.regra(x.s.construtora)).toLowerCase() : '')}</span>`; };
   if(c === 'entrou'){ tit = `O que entrou em ${M.nome}`; sub = 'Do mais recente para o mais antigo. Da Fortal: já sem a parte do corretor.'; xs = D.entrou; dt = x => x.p.dataPago; rot = 'Entrou em'; }
-  else if(c === 'emp'){ tit = M.atual ? `O que falta entrar em ${M.nome}` : M.passou ? `O que ficou para trás em ${M.nome}` : `Certo para ${M.nome}`; sub = 'Pagamento do cliente confirmado e repasse previsto para este mês, ainda sem baixa.'; xs = D.certo; dt = x => x.p.dataRecebimento; tag = prazo; }
+  else if(c === 'emp'){ tit = `A receber · fechamento de ${M.nome}`; sub = 'O cliente já pagou. A data exibida é a previsão de repasse, que pode cair em outro mês.'; xs = D.certo; dt = x => x.p.dataRecebimento; tag = prazo; }
+  else if(c === 'agenda'){ tit = `Previsões de ${M.nome}`; sub = 'Pela data prevista de repasse, mesmo quando a cobrança foi incluída em outro fechamento.'; xs = D.agenda.filter(x=>x.p.dataRecebimento>=B.hoje); dt = x=>x.p.dataRecebimento; tag = prazo; }
   else if(c === 'prog'){
     tit = `Repasses previstos em ${M.nome} de ${M.ano}`;
     sub = 'A data é uma previsão da construtora. A entrada paga não confirma as demais parcelas do cliente nem o recebimento da comissão.';
@@ -606,7 +607,7 @@ function celular(){
     return `<section class="in-ceu" style="height:calc(${alto}px + env(safe-area-inset-top,0px))">${topoCel()}<svg viewBox="0 0 390 ${alto}" height="${alto}" preserveAspectRatio="xMidYMax meet" role="img" aria-label="Prédio de ${M.nome} com ${pl(o.total, 'janela', 'janelas')}: ${o.nE} acesas, ${o.nA} atrasadas e ${o.nP} no prazo"><g opacity=".62">${fundo}</g>${grua}${o.svg}</svg>`
       + `<div class="in-heroi" style="top:calc(62px + env(safe-area-inset-top,0px))"><div class="cima"><p class="in-rot" data-mes-da-conta="${M.k}">${F.titulo}</p></div>${passosMes()}<p class="in-rm in-grande${grande.length > 12 ? ' longo' : ''}" ${futuro ? 'data-certo' : 'data-card="entrou"'}><span class="v">${grande}</span></p>${!futuro && D.entrou.length ? ver('entrou', E.lista === 'entrou' ? 'Fechar a lista' : `Ver ${D.entrou.length === 1 ? 'o pagamento' : `os ${D.entrou.length} pagamentos`}`) : ''}</div>`
       + `<div class="in-heroi in-figs in-fig" style="top:calc(242px + env(safe-area-inset-top,0px))">${figuras(M, D, F, false, futuro)}</div></section><p class="in-nota fora">${legendaObra(o, M)}</p>`
-      + (['entrou', 'emp', 'atr'].includes(E.lista) ? `<section class="in-sec">${lista(M, D)}</section>` : '') + cobrarHoje(3) + chega(M, D) + porDentro(M, D) + diaADia(M, D) + construtoras();
+      + (['entrou', 'emp', 'atr', 'agenda'].includes(E.lista) ? `<section class="in-sec">${lista(M, D)}</section>` : '') + cobrarHoje(3) + chega(M, D) + porDentro(M, D) + diaADia(M, D) + construtoras();
   }
   if(E.parte === 'ano'){
     const Y = anoDe(E.ano), alto = 430, f = focoDoMes(), m = f.m, grande = rm(Y.tot.com), {r, vale, svg: grua} = rua(Y, 20, 370, alto, 4, 120, {razao: 1.5}, {alt: 24, braco: 62, contra: 7, op: {passo: 5, carga: [44, 12, 6], esp: .9}, teto: i => i > 10 ? 178 : 208});
@@ -632,7 +633,7 @@ function computador(){
     + `<div class="in-foco" data-foco-mes="${f.i}"><h2>${f.nome}</h2><dl><dt>Comissão bruta</dt><dd data-f="com">${R0(m.com)}</dd><dt>Fica na Fortal</dt><dd class="ou" data-f="emp">${R0(m.emp)}</dd><dt>Já entrou dela</dt><dd data-f="rec">${R0(m.rec)}, ${pc(m.rec, m.com, 0)}</dd><dt>VGV vendido</dt><dd data-f="vgv">${R0(f.v.vgv)}, ${pl(f.v.n, 'venda', 'vendas')}</dd>${f.v.n !== f.v.partes.valendo.n ? [['valendo', 'Valendo'], ['caiu', 'Caíram'], ['falta', 'Falta lançar']].filter(x => f.v.partes[x[0]].n).map(x => `<dt>${x[1]}</dt><dd data-f="${x[0]}">${R0(f.v.partes[x[0]].vgv)}, ${f.v.partes[x[0]].n}</dd>`).join('') : ''}</dl></div></div><div class="in-chao">${cidade}</div></section>`
     + `<div class="in-rua"><div class="in-eixo12">${Y.mes.map((q, i) => `<button type="button" data-torre="${i}" aria-pressed="${f.i === i}">${MES3[i]}<b>${q.com > 0 ? `${mil(q.com)}<i> mil</i>` : '0'}</b></button>`).join('')}</div><div style="padding-top:16px">${legenda(`<span class="t3">${Y.tot.n ? `Cada janela vale ${valeR(vale)}.` : `Sem vendas ativas registradas em ${E.ano}.`} Clique no mês para ver os valores.<span class="in-mil"> Embaixo, em R$ mil.</span></span>`)}</div></div>`
     + `<div class="in-duas"><section class="in-sec" data-bloco="conta"><div class="in-cab" style="align-items:center"><h2 data-mes-da-conta="${M.k}">${F.cab}</h2>${passosMes()}</div><div class="in-obra"><svg width="${Math.round(o.larg)}" height="330" viewBox="0 0 ${Math.round(o.larg)} 330" style="overflow:visible;flex:0 0 auto" role="img" aria-label="Prédio de ${M.nome}: ${o.nE} janelas acesas, ${o.nA} atrasadas e ${o.nP} no prazo">${g2}${o.svg}<path d="M-4 329.5H${Math.round(o.larg) + 4}" stroke="var(--fio)"/></svg><div class="in-fig">${figuras(M, D, F, true)}</div></div><p class="in-nota">${legendaObra(o, M)}</p></section>${cobrarHoje(5)}</div>`
-    + (['entrou', 'emp', 'atr'].includes(E.lista) ? lista(M, D) : '')
+    + (['entrou', 'emp', 'atr', 'agenda'].includes(E.lista) ? lista(M, D) : '')
     + `<div class="in-duas">${porDentro(M, D)}${diaADia(M, D)}</div>` + (['cor', 'prog', 'parc', 'ent'].includes(E.lista) ? lista(M, D) : '')
     + construtoras() + mesAMes() + `<div class="in-duas">${cemReais(190)}${gastou()}</div><div class="in-duas">${vendeu()}${veio()}</div><div class="in-duas">${paraQuem()}${aVista()}</div>`
     + `<section class="in-larga" id="inIndicadores" data-bloco="indicadores"><div class="in-cab"><h2>Indicadores · ${E.ano}</h2>${window.FortalExecutivo?.mostrarIndicadores ? '<button type="button" data-ir="indicadores" class="in-bt cheia">Ver indicadores</button>' : ''}</div>${window.FortalExecutivo?.mostrarIndicadores ? '' : osIndicadores()}</section>` + placa() + detalhes();

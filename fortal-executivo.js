@@ -48,7 +48,7 @@ function snapshot(t,receber,crm,regras){
   }
   const records=sales.map(s=>({s,sc:schedules.get(s),cases:bySale.get(s)||[]}));
   const names=field=>[...new Set([...sales,...sold('')].map(s=>label(s[field])))].sort(byName);
-  return {today:t.hoje(),records,sold,sum:regras.somarVendido,recorteRepasse:receber.recorteRepasse,schedules,brokers:names('corretor'),builders:names('construtora')};
+  return {today:t.hoje(),records,sold,sum:regras.somarVendido,recorteRepasse:receber.recorteRepasse,mesRepasse:receber.mesRepasse,schedules,brokers:names('corretor'),builders:names('construtora')};
 }
 function group(map,name){
   name=label(name);
@@ -147,7 +147,9 @@ function model(data,filters={}){
       if(x.fase==='programado')lists.programado.push(x);
       inc('open',x.emp);
       if(!x.ref){lists.indefinido.push(x);continue;}
-      if(x.ref.startsWith(period))lists.abertoMes.push(x);
+      // Fechamento de cobrança e previsão de caixa são datas independentes.
+      x.fechamento=x.sure&&data.mesRepasse?data.mesRepasse(s,p):x.ref.slice(0,7);
+      if(x.fechamento===period)lists.abertoMes.push(x);
       if(x.ref<today){if(!x.sure)lists.revisar.push(x);continue;}
       registrar(x.ref,'previsto',x.emp);
       if(x.ref.startsWith(period))lists.planejado.push(x);
@@ -191,6 +193,8 @@ const somaPrevisao=f=>f.sure+f.programado+f.maybe;
 const forecastRows=()=>projection().rows.filter(x=>E.projectionType==='all'||E.projectionType===x.fase);
 const forecastLabel=()=>projection().k?monthLabel(projection().k):'próximos '+projection().days+' dias';
 const contractCount=xs=>contracts(distinct(xs));
+const numeroRepasses=xs=>xs.reduce((n,x)=>n+(x.ps?.length||1),0);
+const qtdRepasses=xs=>count(numeroRepasses(xs),'repasse','repasses');
 const moneyText=v=>`<span class="fx-reais">${br(v)}</span>`;
 const dot=(tone,title)=>`<span class="fx-status fx-${tone}">${esc(title)}</span>`;
 const arrow='<span class="fx-go" aria-hidden="true">›</span>';
@@ -229,15 +233,13 @@ function filters(){
     <span class="fx-asof">${E.ind?'Vendas de '+ano+' · ':''}Pendências em ${date(M.today)}</span></div>`;
 }
 function composicaoPrevista(){
-  // Comparar parcelas individuais, mesmo quando o cartão agrupa várias em uma venda.
-  const carteira=new Set(M.lists.pendente.flatMap(x=>x.ps));
   const grupos=[['Cliente pagou','green',[]],['Só programado','blue',[]],['Depende do cliente','amber',[]]];
-  for(const x of M.lists.planejado)grupos[carteira.has(x.p)?0:x.fase==='programado'?1:2][2].push(x);
+  for(const x of M.lists.planejado)grupos[x.sure?0:x.fase==='programado'?1:2][2].push(x);
   const arredonda=v=>Math.round((v+Number.EPSILON)*100);
   const ajuste=total(grupos,g=>arredonda(total(g[2],emp)))!==arredonda(M.summary.planejado.emp);
   return `<div class="fi-projecao" aria-label="Composição da previsão">
     ${grupos.map(([nome,cor,linhas])=>`<div><span>${nome} · ${linhas.length}</span><b style="color:var(--${cor})">${br(total(linhas,emp))}</b></div>`).join('')}
-    <small>“Cliente pagou” corresponde a “No prazo” do mês. O cartão A receber inclui também os atrasados desse mês.${ajuste?' Os valores são arredondados separadamente.':''}</small>
+    <small>A previsão segue a data de repasse. A receber segue o mês de fechamento e inclui atrasos.${ajuste?' Os valores são arredondados separadamente.':''}</small>
   </div>`;
 }
 // Uma única fonte para o ano inteiro. Não somar baixas por venda aos movimentos bancários.
@@ -553,9 +555,10 @@ function cardReceber(indicadores=false){
   const {pendente,atraso,confirmado}=M.summary;
   const linha=(titulo,valor,tom)=>`<span class="fx-due-line fx-${tom}">${titulo}<b>${br(valor)}</b></span>`;
   const dias=atraso.lines?'Maior atraso · '+count(M.lists.atraso[0].dias,'dia','dias'):'Sem atrasos no mês';
-  const prox=confirmado.lines?'Próximo em '+date(M.lists.confirmado[0].ref):'';
+  const proximo=M.lists.confirmado[0];
+  const prox=proximo?(proximo.ps[0].diaAConfirmar?'Dia a confirmar':'Próximo em '+date(proximo.ref)):'';
   const corpo=`<span class="fx-tag">A receber · ${monthLabel(M.period)} ${arrow}</span>
-    <span class="fx-due-main"><strong>${moneyText(pendente.emp)}</strong><small>${contracts(pendente.n)} · parte da Fortal</small></span>
+    <span class="fx-due-main"><strong>${moneyText(pendente.emp)}</strong><small>${qtdRepasses(M.lists.pendente)} · parte da Fortal</small><small>Bruta ${br(pendente.com)}</small></span>
     <span class="fx-due-values">${linha('Em atraso',atraso.emp,atraso.lines?'red':'blue')}${linha('No prazo',confirmado.emp,'blue')}</span>
     <span class="fx-under"><span>${dias}</span><span>${prox}</span></span>`;
   return `<section class="fx-tile fx-blue fx-due">${indicadores?markup('data-fx-detalhe="pendente"',corpo,'fx-card'):chip('pendente',corpo,'fx-card')}</section>`;
@@ -591,8 +594,8 @@ function carteira(){
   const resumo=(k,nome,cor)=>markup(`data-fx-saldo="${k}" aria-pressed="${E.filter===k}"`,
     `<span>${nome} ${arrow}</span>${k==='recebido'&&!s[k].lines?'<strong>—</strong><small>Sem baixa com data</small>':`<strong>${br(s[k].emp)}</strong><small>Bruta ${br(s[k].com)}</small>`}`,'fi-balance '+cor);
   const escopo=(k,nome)=>markup(`data-fx-escopo="${k}" aria-pressed="${E.escopo===k}"`,nome,'fi-toggle');
-  const aviso=repassesMes.has(E.filter)?'Em aberto inclui previsões. A receber considera apenas repasses do mês com pagamento do cliente confirmado.':
-    mensal?'Em aberto pela previsão de repasse. Recebidas por venda apenas quando há data da baixa.':
+  const aviso=repassesMes.has(E.filter)?'A receber inclui os repasses do fechamento com pagamento do cliente confirmado. O prazo da construtora pode cair em outro mês.':
+    mensal?'Em aberto pelo mês de fechamento, incluindo previsões. Recebidas por venda apenas quando há data da baixa.':
     'Os repasses programados são previsões. A entrada paga não confirma as demais parcelas.';
   const saldo=!mensal&&s.residual.lines?chip('residual','Revisar saldo sem parcelas · '+br(s.residual.value)+' brutos','fx-link'):'';
   return `<section class="fi-wallet" aria-label="Comissões">
@@ -611,7 +614,7 @@ function queueHeader(){
   const ageFilter=['prioridades','atrasoGeral','atrasosGerais','atraso','clientes','entrada','parcela'].includes(E.filter);
   return carteira()+`<div class="fx-headrow"><div><h2>${esc(names[E.filter])}${listasMes.has(E.filter)?' · '+monthLabel(E.period):E.filter==='previsao'?' · '+forecastLabel():''}</h2>
     <span class="fx-muted" role="status" id="fxResultCount"></span></div>${button('fila','Cobranças ›','fx-link')}</div>
-    <div class="fx-tabs">${E.filter==='vendas'?partTabs():quick.map(([k,t])=>chip(k,t+` <b>${s[k].n}</b>`)).join('')}</div>
+    <div class="fx-tabs">${E.filter==='vendas'?partTabs():quick.map(([k,t])=>chip(k,t+` <b>${repassesMes.has(k)?numeroRepasses(M.lists[k]):s[k].n}</b>`)).join('')}</div>
     <div class="fx-tools"><input id="fxSearch" type="search" value="${esc(E.q)}" placeholder="Buscar na lista" aria-label="Buscar na lista">
     <select id="fxKind" aria-label="Escolher lista">${more}</select>
     ${ageFilter?`<select class="fx-small" id="fxAge" aria-label="Dias de atraso">${opt('','Atraso',E.age)}${M.ages.map(a=>opt(a.key,a.name,E.age)).join('')}</select>`:''}
@@ -629,13 +632,13 @@ function queueRows(){
   if(E.sort==='valor')xs.sort((a,b)=>num(b.value??b.emp)-num(a.value??a.emp));
   if(E.sort==='nome')xs.sort((a,b)=>byName(label(a.s.cliente),label(b.s.cliente)));
   if(E.sort==='cedo')xs.sort(soonest);
-  visible=xs.slice(0,E.limit);
+  visible=xs.slice(0,repassesMes.has(E.filter)?Math.max(12,E.limit):E.limit);
   const special=['vendas','gerada','pagas','residual'].includes(E.filter);
   const totalLabel=special?{gerada:'Comissão bruta',vendas:'VGV',pagas:'Entradas informadas',residual:'Saldo bruto'}[E.filter]:'Parte Fortal';
   const amount=total(xs,special?x=>x.value:emp);
   const amountLabel=E.filter==='pagas'&&xs.length&&xs.every(x=>x.value==null)?'Valores a conferir':totalLabel+' '+br(amount);
   const sub=$('fxResultCount');
-  if(sub)sub.textContent=(E.filter==='vendas'?count(xs.length,'venda','vendas'):contractCount(xs))+' · '+amountLabel+(E.filter==='previsao'&&E.projectionType!=='all'?(E.projectionType==='sure'?' · cliente pagou':E.projectionType==='programado'?' · programado pela construtora':' · condicional'):'');
+  if(sub)sub.textContent=(E.filter==='vendas'?count(xs.length,'venda','vendas'):repassesMes.has(E.filter)?qtdRepasses(xs)+' · '+contractCount(xs)+' · Bruta '+br(total(xs,gross)):contractCount(xs))+' · '+amountLabel+(E.filter==='previsao'&&E.projectionType!=='all'?(E.projectionType==='sure'?' · cliente pagou':E.projectionType==='programado'?' · programado pela construtora':' · condicional'):'');
   const more=xs.length>visible.length?markup('data-ex-more','Mostrar mais ('+(xs.length-visible.length)+')','fx-link'):'';
   const semRegistro=listasMes.has(E.filter)?'Sem registros em '+nomePeriodo(E.period).toLowerCase()+' para esta seleção.':'Nenhum registro nesta seleção.';
   const none=`<div class="fx-empty">${q||age?'Nenhum resultado para estes filtros.':semRegistro} ${q||age?button('resetSearch','Limpar busca','fx-link'):''}</div>`;
@@ -674,6 +677,11 @@ function line(x,i){
       color=late?'amber':'blue';text=late?'Conferir repasse':'Programado';
       note='Previsto · '+date(x.ref);detail='Repasse '+(p.idx+1)+' · sem confirmação';
     }
+  }
+  if(k==='confirmado'||k==='atraso'||k==='aberto'&&x.sure){
+    if(p?.diaAConfirmar&&x.ref)note=monthLabel(x.ref.slice(0,7))+' · dia a confirmar';
+    const mes=x.fechamento||data.mesRepasse?.(s,p);
+    if(mes&&x.ref&&mes!==x.ref.slice(0,7))note+=' · fechamento '+monthLabel(mes);
   }
   const project=[s.construtora,s.empreendimento&&key(s.empreendimento)!==key(s.construtora)?s.empreendimento:'',s.unidade?'Un. '+s.unidade:''].filter(Boolean).join(' · ');
   return markup(`data-ex-case="${i}"`,`<span class="fx-person"><b>${esc(label(s.cliente))}</b><small>${esc(project||'Sem unidade')}</small><small>${esc(label(s.corretor))}</small></span>
@@ -735,7 +743,7 @@ function compose(){
       <section class="fx-panel fx-queue" id="fxQueue" tabindex="-1"><div id="fxQueueHead">${queueHeader()}</div><div id="fxQueueRows"></div></section>
       <section class="fx-panel fx-roster" id="fxTeam"><div id="fxRankHead">${rankingHead()}</div><div id="fxRankRows">${rankingRows()}</div></section>
     </div><section class="fx-panel fx-future" id="fxForecast">${forecast()}</section>
-    <div class="fx-info">O VGV do mês é tudo o que foi vendido, como no CRM: a venda que caiu continua na conta, à parte. O mês selecionado vale para vendas, entradas pagas, recebimentos e repasses com previsão nesse mês. A receber soma apenas os repasses do mês após confirmação do pagamento do cliente. As prioridades, os atrasos gerais e os repasses sem data continuam em todos os períodos. A parte da Fortal já desconta a participação do corretor e ainda não desconta impostos ou despesas. Baixas sem data entram apenas no histórico.</div></div>`;
+    <div class="fx-info">O VGV do mês é tudo o que foi vendido, como no CRM: a venda que caiu continua na conta, à parte. A receber soma os repasses do fechamento após confirmação do pagamento do cliente. As previsões de caixa seguem os prazos da construtora. As prioridades, os atrasos gerais e os repasses sem data continuam em todos os períodos. A parte da Fortal já desconta a participação do corretor e ainda não desconta impostos ou despesas. Baixas sem data entram apenas no histórico.</div></div>`;
   $('fxQueueRows').innerHTML=queueRows();setAnalysis(E.analysis,true);
 }
 function setAnalysis(on,refresh=false){

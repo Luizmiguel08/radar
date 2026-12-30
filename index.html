@@ -711,12 +711,12 @@ body.broker .broker-bar{display:flex}
 <script src="radar-app.js?v=db8e948779"></script>
 <script src="caixa.js?v=ca8186ed41"></script>
 <script src="lucro.js?v=a698857f84"></script>
-<script src="painel.js?v=f7c411116b"></script>
-<script src="inicio.js?v=24adc141ee"></script>
-<script src="cronograma.js?v=8c7e0d70e9"></script>
+<script src="painel.js?v=29e37b24fa"></script>
+<script src="inicio.js?v=62c03bb895"></script>
+<script src="cronograma.js?v=8bfc4ea76c"></script>
 <script src="planilha.js?v=c88a205ad7"></script>
-<script src="receber.js?v=b944b16baa"></script>
-<script src="fortal-executivo.js?v=11ea1c064d"></script>
+<script src="receber.js?v=cb61326536"></script>
+<script src="fortal-executivo.js?v=d3b408f1dd"></script>
 <script src="contrato-leitura.js?v=e263b029ca"></script>
 <script src="contrato-revisao.js?v=5fef24ba03"></script>
 <script src="gestao.js?v=e0ad8ecdcb"></script>
@@ -889,7 +889,7 @@ function schedule(s){
     if(prog.length){
       list.length = 0;
       const comEntrada = !boleto && !s.semEntrada && (entrada>0 || !!s.integral);
-      prog.forEach((x,k)=>{ const c = realV(k)!=null ? realV(k) : Number(x.valor); list.push({idx:k, tipo: comEntrada ? (k===0 ? 'Entrada' : `Parcela ${k}`) : `Parcela ${k+1}`, dataCliente: boleto ? String(x.data) : k===0 && comEntrada ? (s.dataEntrada||'') : '', valorCliente: k===0 && comEntrada ? entrada : 0, comissao:c, dataRecebimento:String(x.data), programado:true, boleto, semEntrada:!comEntrada, ...split(c)}); });
+      prog.forEach((x,k)=>{ const c = realV(k)!=null ? realV(k) : Number(x.valor); list.push({idx:k, tipo: comEntrada ? (k===0 ? 'Entrada' : `Parcela ${k}`) : `Parcela ${k+1}`, dataCliente: boleto ? String(x.data) : k===0 && comEntrada ? (s.dataEntrada||'') : '', valorCliente: k===0 && comEntrada ? entrada : 0, comissao:c, dataRecebimento:String(x.data), programado:true, diaAConfirmar:x.diaAConfirmar===true, boleto, semEntrada:!comEntrada, ...split(c)}); });
       rest = total - list.reduce((a,p)=>a+p.comissao,0);
     }
     // jeito de receber gravado na venda. De uma vez: a comissão inteira depois da entrada, e o que cair é a comissão. Com cronograma ou no
@@ -2655,9 +2655,9 @@ render();
 boot();
 })();
 </script>
-<script src="radar-comissoes-ia.js?v=5e74231a92"></script>
+<script src="radar-comissoes-ia.js?v=46e228e956"></script>
 <script src="radar-caixa-ia.js?v=384b1444e0"></script>
-<script src="radar-consulta.js?v=68e2a1925b"></script>
+<script src="radar-consulta.js?v=090fa5e3eb"></script>
 <script src="radar-assistente.js?v=f3314c396e"></script>
 </body>
 </html>

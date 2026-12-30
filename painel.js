@@ -92,7 +92,7 @@ function somaMes(k, n){ const d = new Date(+k.slice(0, 4), +k.slice(5, 7) - 1 + 
 // Cada parcela, entrada ou repasse pertence apenas ao mês da sua própria data.
 function doMes(L, M, hoje){
   const dentro = d => !!d && d.startsWith(M.k);
-  const certo = [], parc = [], ent = [], entrou = [], programados = [];
+  const certo = [], agenda = [], parc = [], ent = [], entrou = [], programados = [];
   for(const x of L){
     const {s, p} = x;
     if(!(p.comissao>.005))continue;
@@ -103,9 +103,11 @@ function doMes(L, M, hoje){
       if(p.dataRecebimento?.startsWith(M.k)) programados.push(x);
       continue;
     }
-    // O cartão, os dias do mês e a lista usam exatamente a mesma previsão.
+    // O fechamento pode antecipar a cobrança. A agenda conserva a previsão original.
     if(etapa==='atraso'||etapa==='espera'){
-      if(p.dataRecebimento?.startsWith(M.k)) certo.push(x);
+      const mes=window.RadarReceber?.mesRepasse?.(s,p) ?? p.dataRecebimento?.slice(0,7);
+      if(mes===M.k) certo.push(x);
+      if(p.dataRecebimento?.startsWith(M.k)) agenda.push(x);
       continue;
     }
     if(!p.saldoFluxo && (p.idx > 0 || p.boleto || (p.fluxo && p.semEntrada)) && (!p.programado || p.boleto) && !p.clientePagou && s.entradaPaga !== false && dentro(p.dataCliente)) parc.push(x);
@@ -114,10 +116,10 @@ function doMes(L, M, hoje){
   const soma = (xs, f) => moeda(xs.reduce((a, x) => a + moeda(f(x)), 0));
   const dd = {}; for(let i = 1; i <= M.dias; i++) dd[String(i).padStart(2, '0')] = {e: 0, a: 0, p: 0};
   entrou.forEach(x => { const ponto = dd[x.p.dataPago.slice(8, 10)]; if(ponto) ponto.e += moeda(x.p.comissao); });
-  certo.forEach(x => { const ponto = dd[x.p.dataRecebimento.slice(8, 10)]; if(ponto) ponto[x.p.dataRecebimento < hoje ? 'a' : 'p'] += moeda(x.p.comissao); });
+  agenda.forEach(x => { const ponto = dd[x.p.dataRecebimento.slice(8, 10)]; if(ponto) ponto[x.p.dataRecebimento < hoje ? 'a' : 'p'] += moeda(x.p.comissao); });
   const falta = certo.sort((a, b) => a.p.dataRecebimento.localeCompare(b.p.dataRecebimento));
   const porCor = {}; falta.forEach(x => { if(x.p.corretor > 0.005 && !x.p.repassado) porCor[x.s.corretor || 'Sem corretor'] = (porCor[x.s.corretor || 'Sem corretor'] || 0) + moeda(x.p.corretor); });
-  return {certo: falta, parc: parc.sort((a, b) => a.p.dataCliente.localeCompare(b.p.dataCliente)),
+  return {certo: falta, agenda:agenda.sort((a,b)=>a.p.dataRecebimento.localeCompare(b.p.dataRecebimento)), parc: parc.sort((a, b) => a.p.dataCliente.localeCompare(b.p.dataCliente)),
     ent: ent.sort((a, b) => String(a.s.dataEntrada).localeCompare(String(b.s.dataEntrada))), entrou: entrou.sort((a, b) => b.p.dataPago.localeCompare(a.p.dataPago)),
     emp: soma(falta, x => x.p.empresa), cor: soma(falta, x => x.p.repassado ? 0 : x.p.corretor) /* o que já foi adiantado ao corretor não vai de novo para ele */, entrouEmp: soma(entrou, x => x.p.empresa),
     programados: programados.sort((a,b) => a.p.dataRecebimento.localeCompare(b.p.dataRecebimento)),
