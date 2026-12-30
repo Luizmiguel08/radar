@@ -337,3 +337,91 @@ test('calendário e previsão mantêm os prazos reais mesmo com antecipação do
   assert.equal(model('2026-12').summary.abertoMes.emp,30);
   assert.equal(model('2027-01').summary.abertoMes.emp,26);
 });
+
+// Três entradas sem confirmação e três repasses programados no mesmo
+// contrato. A entrada deste último já está confirmada e não libera os demais.
+function loteAConfirmar(){
+  const entradas=[8,12,18].map((valor,i)=>venda('sinal'+i,[],{
+    jeito:'vista',entradaPaga:false,dataEntrada:'2026-12-'+(11+i),comissaoManual:valor
+  }));
+  return [
+    ...entradas,
+    venda('lote',[['2026-12-10',90],['2026-12-16',22],['2026-12-24',24],
+      ['2026-12-31',26],['2027-01-08',14]],{clientePagou:{}}),
+    vendaComFechamento(),
+    venda('liquidada',[['2026-12-15',42]],{recebimentos:{0:{pago:true,dataPago:'2026-12-19'}}}),
+    venda('indefinida',[],{jeito:'financiamento',comissaoManual:80})
+  ];
+}
+
+test('A confirmar separa seis parcelas sem confirmação dos repasses já liberados do fechamento',()=>{
+  const {model}=ambiente(loteAConfirmar());
+  const m=model('2026-12'), s=m.summary;
+  assert.equal(s.aConfirmar.lines,6);
+  assert.equal(s.aConfirmar.n,4);
+  assert.equal(s.aConfirmar.emp,55);
+  assert.equal(s.aConfirmar.com,110);
+  assert.equal(s.pendente.emp,75);
+  assert.equal(s.abertoMes.emp,s.aConfirmar.emp+s.pendente.emp);
+  assert.equal(s.abertoMes.com,s.aConfirmar.com+s.pendente.com);
+  assert.deepEqual(Array.from(m.lists.aConfirmar,x=>x.s.id+':'+x.idx).sort(),
+    ['lote:1','lote:2','lote:3','sinal0:0','sinal1:0','sinal2:0']);
+  assert.ok(m.lists.aConfirmar.every(x=>!x.sure&&!x.p.pago));
+  const jan=model('2027-01').summary;
+  assert.equal(jan.aConfirmar.lines,1);
+  assert.equal(jan.aConfirmar.emp,7);
+  assert.equal(jan.pendente.emp,26);
+  assert.equal(jan.abertoMes.emp,33);
+});
+
+test('cartão mensal A confirmar abre só as pendências e mantém o filtro ao mudar de mês',()=>{
+  const {fx,nos,clicar,mudar}=ambiente(loteAConfirmar());
+  fx.desenhar();
+  const cartao=nos.fortalExecutivo.innerHTML.match(/<button[^>]*data-fx-saldo="aConfirmar"[^>]*>[^]*?<\/button>/)?.[0];
+  assert.ok(cartao,'cartão mensal A confirmar');
+  assert.match(cartao,/A confirmar/i);
+  assert.match(cartao,/55,00/);
+  assert.doesNotMatch(nos.fortalExecutivo.innerHTML,/data-fx-saldo="abertoMes"/);
+  clicar({fxSaldo:'aConfirmar'});
+  const linhas=()=>nos.fxQueueRows.innerHTML;
+  const quantidade=()=>Array.from(linhas().matchAll(/data-ex-case="/g)).length;
+  assert.equal(quantidade(),6);
+  assert.ok(nos.fxResultCount.textContent.endsWith('55,00'));
+  for(const id of ['sinal0','sinal1','sinal2','lote']) assert.ok(linhas().includes('Teste '+id));
+  assert.doesNotMatch(linhas(),/Teste (ciclo|liquidada|indefinida)|10\/12\/2026|2027/);
+  mudar('fxYear','2027');
+  mudar('fxPeriod','2027-01');
+  assert.equal(quantidade(),1);
+  assert.match(linhas(),/08\/01\/2027/);
+  assert.doesNotMatch(linhas(),/Teste ciclo/);
+  assert.ok(nos.fxResultCount.textContent.endsWith('7,00'));
+  mudar('fxPeriod','2027-02');
+  assert.equal(quantidade(),0);
+});
+
+test('Ver detalhes preserva as seis parcelas a confirmar após alternar o período',()=>{
+  const {fx,nos,clicar}=ambiente(loteAConfirmar());
+  fx.desenhar();
+  clicar({fxSaldo:'aConfirmar'});
+  clicar({fxEscopo:'tudo'});
+  assert.match(nos.fxQueueHead.innerHTML,/data-fx-saldo="aConfirmarGeral"/);
+  assert.ok(nos.fxResultCount.textContent.endsWith('62,00'));
+  clicar({fxEscopo:'mes'});
+  assert.ok(nos.fxResultCount.textContent.endsWith('55,00'));
+  clicar({exRoute:'fila'});
+  const linhas=Array.from(nos.raReceber.innerHTML.matchAll(/<li data-cli="([^"]+)"/g),m=>m[1]);
+  assert.deepEqual(linhas.sort(),['r:lote:1','r:lote:2','r:lote:3','r:sinal0:0','r:sinal1:0','r:sinal2:0']);
+});
+
+test('confirmação transfere a parcela uma vez para A receber e baixa só aumenta o recebido',()=>{
+  const vs=loteAConfirmar(),v=vs.find(x=>x.id==='lote');
+  const saldos=()=>{
+    const {summary:s}=ambiente(vs).model('2026-12');
+    return [s.aConfirmar.lines,s.aConfirmar.emp,s.pendente.emp,s.abertoMes.emp,s.recebido.emp];
+  };
+  assert.deepEqual(saldos(),[6,55,75,130,21]);
+  v.clientePagou[1]={pago:true,data:'2026-12-16'};
+  assert.deepEqual(saldos(),[5,44,86,130,21]);
+  v.recebimentos={1:{pago:true,dataPago:hoje}};
+  assert.deepEqual(saldos(),[5,44,75,119,32]);
+});

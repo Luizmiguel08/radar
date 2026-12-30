@@ -394,9 +394,10 @@ const CLASSES = {
   recebido:['Comissão recebida','green','Ver recebimento'],
   revisar:['A revisar','amber','Revisar venda']
 };
-const FILTROS = {tudo:'Todas as situações',aberto:'Total em aberto',falta:'A receber',cliente:'Depende do cliente',vencida:'Vencidas do cliente',avencer:'A vencer em 30 dias',semdata:'Repasse sem data',sembaixa:'Recebidas sem data',datas:'Conferir datas',...Object.fromEntries(Object.entries(CLASSES).map(([k,v])=>[k,v[0]]))};
+const FILTROS = {tudo:'Todas as situações',aberto:'Total em aberto',falta:'A receber',aConfirmar:'A confirmar',cliente:'Depende do cliente',vencida:'Vencidas do cliente',avencer:'A vencer em 30 dias',semdata:'Repasse sem data',sembaixa:'Recebidas sem data',datas:'Conferir datas',...Object.fromEntries(Object.entries(CLASSES).map(([k,v])=>[k,v[0]]))};
 const DATAS = {ref:'Data da etapa',dc:'Parcela do cliente',cp:'Pagamento do cliente',pr:'Fechamento do repasse',cronograma:'Repasse previsto no cronograma',pg:'Comissão recebida'};
 const EXPLICA = {
+  aConfirmar:'Confira a entrada ou a parcela do cliente antes de cobrar o repasse. As datas são previsões.',
   atraso:'O cliente pagou. <b>A data prevista já passou</b> e a Fortal ainda não registrou o repasse.',
   espera:'O cliente pagou. O repasse está previsto <b>para hoje ou para uma data futura</b>. Se estiver <b>sem data</b>, confirme a previsão com a construtora.',
   programado:'A data vem do <b>cronograma da construtora</b>. O pagamento da parcela do cliente ainda precisa de confirmação. Se a data já passou, confira o repasse com a construtora.',
@@ -501,6 +502,7 @@ function combina(x,sit,hoje){
     case 'tudo':return true;
     case 'aberto':return x.sit!=='recebido';
     case 'falta':return pagoCliente(x);
+    case 'aConfirmar':return !x.p.pago&&!x.p.saldoFluxo&&!pagoCliente(x);
     case 'cliente':return emCliente(x);
     case 'semdata':return pagoCliente(x)&&!x.pr;
     case 'datas':return !!x.alerta;
@@ -513,7 +515,7 @@ function combina(x,sit,hoje){
 function ordenadas(xs){
   const ordem=Object.keys(CLASSES), entradas=new Map(), agrupadas=[];
   for(const x of xs){
-    if(x.sit!=='entrada'||E.situacao==='datas'){agrupadas.push(x);continue;}
+    if(x.sit!=='entrada'||E.situacao==='datas'||E.situacao==='aConfirmar'){agrupadas.push(x);continue;}
     let y=entradas.get(x.s.id);
     if(!y){y={...x,ps:[],com:0,emp:0};entradas.set(x.s.id,y);agrupadas.push(y);}
     if(x.alerta&&!y.alerta)y.alerta=x.alerta;
@@ -522,7 +524,7 @@ function ordenadas(xs){
   return agrupadas.sort((a,b)=>ordem.indexOf(a.sit)-ordem.indexOf(b.sit)||
     (a.sit==='recebido'?b.ref.localeCompare(a.ref):(a.ref||'9').localeCompare(b.ref||'9'))||b.com-a.com);
 }
-const porRepasse=sit=>['falta','atraso','espera','semdata'].includes(sit);
+const porRepasse=sit=>['falta','atraso','espera','semdata','aConfirmar'].includes(sit);
 const rotuloCurto=mes=>C.fmt.MES3[Number(mes.slice(5))-1].toLowerCase()+'/'+mes.slice(2,4);
 function mesAtalho(t){
   if(E.mes&&E.mes!=='sem')return E.mes;
