@@ -363,7 +363,7 @@ body.broker #extBroker{pointer-events:none;opacity:.7}
 body.broker .broker-bar{display:flex}
 #extInline .ext{margin-top:12px}
 </style>
-<link rel="stylesheet" href="fortal-executivo.css?v=5c650c3114">
+<link rel="stylesheet" href="fortal-executivo.css?v=bc39081548">
 <link rel="stylesheet" href="gestao.css?v=d9bceff605">
 <link rel="stylesheet" href="radar-assistente.css?v=210538f463">
 </head>
@@ -716,7 +716,7 @@ body.broker .broker-bar{display:flex}
 <script src="cronograma.js?v=8bfc4ea76c"></script>
 <script src="planilha.js?v=c88a205ad7"></script>
 <script src="receber.js?v=63d2b090ae"></script>
-<script src="fortal-executivo.js?v=f6c2c65fdb"></script>
+<script src="fortal-executivo.js?v=97c5f1c745"></script>
 <script src="contrato-leitura.js?v=e263b029ca"></script>
 <script src="contrato-revisao.js?v=5fef24ba03"></script>
 <script src="gestao.js?v=e0ad8ecdcb"></script>
@@ -851,7 +851,13 @@ function schedule(s){
   const distrato = !isActive(s);
   const entrada = Number(s.entrada)||0;
   const pc = ceo ? 0 : pctCorretor(s);
-  const split = v => ceo ? {empresa:v, corretor:0} : (pc===50 ? {empresa:v/2, corretor:v/2} : {empresa:v - v*pc/100, corretor:v*pc/100});
+  // Mesma regra da planilha. Não arredondar as duas cotas de forma independente.
+  // O saldo do contrato continua usando a comissão original, antes do rateio.
+  const centavos = n => Math.round(n*100+1e-6);
+  const split = v => {
+    const empresa = centavos(ceo ? v : pc===50 ? v/2 : v-v*pc/100);
+    return {empresa:empresa/100, corretor:(centavos(v)-empresa)/100};
+  };
   const hasDate = !!s.dataEntrada;
   const recV = s.recebimentos||{};
   const realV = i => (recV[i] && recV[i].pago && typeof recV[i].valor==='number') ? recV[i].valor : null; // valor efetivamente recebido, quando difere do calculado

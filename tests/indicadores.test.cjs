@@ -31,7 +31,7 @@ function ambiente(vendas) {
   });
   nos['sec-overview']={prepend(el){nos[el.id]=el;}};
   nos['sec-receber']={appendChild(el){nos[el.id]=el;}};
-  for(const id of ['fxResultCount','fxQueueRows','fxQueueHead','fxQueue','fxTrend','fxRankHead','fxRankRows','fxForecast']) nos[id]=elemento();
+  for(const id of ['fxResultCount','fxQueueRows','fxQueueHead','fxQueue','fxTrend','fxRankHead','fxRankRows','fxForecast','fxRateio']) nos[id]=elemento();
   const ctx=vm.createContext({
     hoje,TextEncoder,innerHeight:900,scrollTo(){},addEventListener(){},
     console:{error(...xs){throw xs.at(-1);}},
@@ -424,4 +424,129 @@ test('confirmação transfere a parcela uma vez para A receber e baixa só aumen
   assert.deepEqual(saldos(),[5,44,86,130,21]);
   v.recebimentos={1:{pago:true,dataPago:hoje}};
   assert.deepEqual(saldos(),[5,44,75,119,32]);
+});
+
+test('rateio fecha em centavos por parcela e separa os valores já repassados ao corretor',()=>{
+  const vs=[
+    venda('dupla',[['2026-12-11',22.01],['2026-12-17',14.01],['2026-12-21',8.01],
+      ['2026-12-30',10.01],['2026-12-31',4.01]],{
+      corretor:'Equipe B',repasses:{0:{pago:true,adiantamento:true},2:{pago:true}}
+    }),
+    venda('vizinha',[['2026-12-31',12]],{corretor:'Equipe B'}),
+    venda('menor',[['2026-12-19',8]],{corretor:'Equipe A'})
+  ];
+  const antes=JSON.stringify(vs),{model,t,c,cr,pl}=ambiente(vs);
+  const {rateio:q,summary:s}=model('2026-12');
+  const {bruta,fortal,corretores,adiantamentos}=q;
+  assert.deepEqual([bruta,fortal,corretores,adiantamentos].map(x=>cent(x.valor)),[7805,3905,2400,1500]);
+  assert.equal(cent(bruta.valor),cent(fortal.valor)+cent(corretores.valor)+cent(adiantamentos.valor));
+  assert.equal(bruta.valor,s.pendente.com);
+  assert.equal(fortal.valor,s.pendente.emp);
+  assert.equal(bruta.linhas.length,7);
+  assert.deepEqual(Array.from(corretores.grupos,g=>[g.nome,g.valor,g.atraso,g.prazo,g.linhas.length]),
+    [['Equipe B',20,7,13,4],['Equipe A',4,4,0,1]]);
+  assert.deepEqual(Array.from(adiantamentos.linhas,l=>[l.s.id,l.p.idx,l.valor]).sort(),
+    [['dupla',0,11],['dupla',2,4]]);
+  const d=c.doMes(c.lancamentos(t),c.mesDe('2026-12',hoje),hoje);
+  assert.equal(d.cor,corretores.valor);
+  assert.equal(d.emp,fortal.valor);
+  assert.deepEqual(Array.from(d.porCor,([nome,v])=>[nome,v]),[['Equipe B',20],['Equipe A',4]]);
+  const T=cr.contar(cr.filtrar(cr.montar(t)));
+  assert.equal(cent(T.atrasado.corretor+T.pago.corretor),cent(corretores.valor+adiantamentos.valor));
+  const planilha=pl.linhas(vs,t.motor,{},hoje);
+  for(const l of [...corretores.linhas,...adiantamentos.linhas]){
+    const x=planilha.find(y=>y.id===l.s.id&&y.idx===l.p.idx);
+    assert.equal(cent(l.valor),cent(x.doCorretor));
+    assert.equal(cent(l.valor)+cent(x.fortal),cent(x.comissao));
+  }
+  assert.equal(JSON.stringify(vs),antes);
+});
+
+test('rateio usa o fechamento de A receber, sem as seis previsões, as baixas ou os repasses sem data',()=>{
+  const vs=loteAConfirmar(),{model}=ambiente(vs);
+  const ids=q=>Array.from(q.linhas,x=>x.s.id+':'+x.p.idx).sort();
+  for(const [mes,esperado,valor] of [
+    ['2026-12',['ciclo:0','lote:0'],75],
+    ['2027-01',['ciclo:1'],26],
+    ['2027-02',[],0]
+  ]){
+    const {bruta,fortal,corretores,adiantamentos}=model(mes).rateio;
+    for(const parte of [bruta,fortal,corretores]) assert.deepEqual(ids(parte),esperado,mes);
+    assert.equal(fortal.valor,valor);
+    assert.equal(corretores.valor,valor);
+    assert.equal(adiantamentos.valor,0);
+    assert.equal(adiantamentos.grupos.length,0);
+  }
+  vs.find(x=>x.id==='ciclo').recebimentos={0:{pago:true,dataPago:hoje}};
+  assert.deepEqual(ids(ambiente(vs).model('2026-12').rateio.bruta),['lote:0']);
+});
+
+test('clique no corretor mostra somente suas parcelas e abre o índice certo no cronograma',()=>{
+  const {fx,nos,cr,clicar}=ambiente([
+    venda('menor',[['2026-12-19',8]],{corretor:'Equipe A'}),
+    venda('maior',[['2026-12-05',40],['2026-12-31',32.01]],{
+      corretor:'Equipe B',unidade:'B-807',empreendimento:'Bosque Azul',
+      repasses:{0:{pago:true,adiantamento:true}}
+    })
+  ]);
+  const abertas=[];
+  cr.detalhe=(id,idx)=>abertas.push([id,idx]);
+  fx.desenhar();
+  for(const k of ['bruta','fortal','corretores','adiantamentos']){
+    assert.ok(nos.fortalExecutivo.innerHTML.includes('data-fx-rateio="'+k+'"'),k);
+  }
+  clicar({fxRateio:'corretores'});
+  const painel=()=>nos.fxRateio.innerHTML;
+  assert.match(painel(),/Equipe A/);
+  assert.match(painel(),/Equipe B/);
+  clicar({fxPessoa:'0'});
+  for(const campo of ['Teste maior','Bosque Azul','B-807','31/12/2026','16,00']) assert.ok(painel().includes(campo),campo);
+  assert.doesNotMatch(painel(),/Teste menor|05\/12\/2026/);
+  clicar({fxParcela:'0'});
+  assert.deepEqual(abertas,[['maior',1]]);
+});
+
+test('as quatro divisões abrem com o mesmo mês, filtro e prazo original na visão geral e em Indicadores',()=>{
+  const {fx,nos,clicar,mudar,cr}=ambiente([vendaComFechamento(),
+    venda('paga',[['2026-12-15',60]],{corretor:'Outra equipe',construtora:'Projeto B',
+      repasses:{0:{pago:true,data:'2026-12-13',adiantamento:true}}})]);
+  const tela=()=>nos.fxRateio.innerHTML,apresentado=()=>nos.fortalExecutivo.innerHTML;
+  fx.desenhar();
+  clicar({fxRateio:'bruta'});
+  assert.match(tela(),/05\/01\/2027/);
+  assert.match(tela(),/15\/12\/2026/);
+  assert.doesNotMatch(tela(),/06\/01\/2027/);
+  clicar({fxRateio:'fortal'});
+  assert.equal(tela().split('data-fx-parcela="').length-1,2);
+  clicar({fxRateio:'adiantamentos'});
+  clicar({fxPessoa:'0'});
+  assert.match(tela(),/Pago em 13\/12\/2026/);
+  assert.doesNotMatch(tela(),/Teste ciclo/);
+  let aberta;
+  cr.detalhe=(id,idx)=>{aberta=[id,idx]};
+  clicar({fxParcela:'0'});
+  assert.deepEqual(aberta,['paga',0]);
+  mudar('fxBuilder','Projeto A');
+  assert.match(apresentado(),/Nenhum valor nesta categoria/);
+  clicar({fxRateio:'corretores'});
+  clicar({fxPessoa:'0'});
+  assert.match(tela(),/05\/01\/2027/);
+  mudar('fxPeriod','2027-01');
+  assert.match(apresentado(),/06\/01\/2027/);
+  mudar('fxBuilder','');
+  mudar('fxBroker','Outra equipe');
+  assert.match(apresentado(),/Nenhum valor nesta categoria/);
+  fx.mostrarIndicadores();
+  assert.match(apresentado(),/data-fx-rateio="adiantamentos"/);
+  clicar({fxRecolher:''});
+  assert.doesNotMatch(tela(),/data-fx-pessoa=|data-fx-parcela=/);
+});
+
+test('o nome do corretor e os dados da parcela são exibidos como texto',()=>{
+  const s=venda('segura',[['2026-12-31',8]],{corretor:'A <B>',cliente:'C <D>',unidade:'E & F'});
+  const {fx,nos,clicar}=ambiente([s]);
+  fx.desenhar();clicar({fxRateio:'corretores'});clicar({fxPessoa:'0'});
+  assert.match(nos.fxRateio.innerHTML,/A &lt;B&gt;/);
+  assert.match(nos.fxRateio.innerHTML,/C &lt;D&gt;/);
+  assert.match(nos.fxRateio.innerHTML,/E &amp; F/);
 });
