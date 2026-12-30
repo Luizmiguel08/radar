@@ -65,9 +65,21 @@ function geradaAno(t, ano){
 }
 
 /* ---------- lançamentos de todas as vendas fora da lixeira ---------- */
+// Valores na precisão da conciliação. Nunca modificar as parcelas do motor.
+const moeda = n => Math.round((Number(n)||0)*100+1e-6)/100;
+const etapaRepasse = (s,p,hoje) => window.RadarReceber?.etapa?.(s,p,hoje) ??
+  (p.status==='programado'?'programado':p.clientePagou?(p.dataRecebimento&&p.dataRecebimento<hoje?'atraso':'espera'):'');
 function lancamentos(t){
   const m = t.motor, out = [];
-  for(const s of (t.vendas() || [])){ if(!s || s.excluida) continue; for(const p of m.schedule(s).list) out.push({s, p}); }
+  const hoje=t.hoje();
+  for(const s of (t.vendas() || [])){
+    if(!s || s.excluida) continue;
+    const sc=m.schedule(s);
+    for(const p of sc.list){
+      if(!(p.comissao>.005) || (sc.distrato&&!p.pago)) continue;
+      out.push({s,p,etapa:etapaRepasse(s,p,hoje)});
+    }
+  }
   return out;
 }
 // um mês qualquer (k = AAAA-MM), já dizendo se é o corrente ou se passou
@@ -77,31 +89,35 @@ function mesDe(k, hoje){
 }
 // o mês que fica `n` meses depois (ou antes) de k
 function somaMes(k, n){ const d = new Date(+k.slice(0, 4), +k.slice(5, 7) - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
-// os números de um mês: no mês corrente, parcela e entrada em aberto contam também as que venceram antes
+// Cada parcela, entrada ou repasse pertence apenas ao mês da sua própria data.
 function doMes(L, M, hoje){
-  const dentro = d => !!d && (M.atual ? d <= M.fim : d.startsWith(M.k));
-  const certo = [], antes = [], parc = [], ent = [], entrou = [], programados = [];
+  const dentro = d => !!d && d.startsWith(M.k);
+  const certo = [], parc = [], ent = [], entrou = [], programados = [];
   for(const x of L){
     const {s, p} = x;
-    if(p.pago){ if(p.dataPago && p.dataPago.startsWith(M.k)) entrou.push(x); continue; }
+    if(!(p.comissao>.005))continue;
+    if(p.pago){ if(p.dataPago && p.dataPago<=hoje && p.dataPago.startsWith(M.k)) entrou.push(x); continue; }
+    const etapa=x.etapa||etapaRepasse(s,p,hoje);
     // A data do cronograma é uma previsão de repasse, sem vencimento ou baixa de parcela do cliente.
-    if(p.status === 'programado'){
+    if(etapa === 'programado'){
       if(p.dataRecebimento?.startsWith(M.k)) programados.push(x);
       continue;
     }
-    if(p.clientePagou && p.dataRecebimento && p.dataRecebimento.startsWith(M.k)) certo.push(x);
-    // no mês corrente, o que atrasou de meses anteriores também falta receber
-    if(M.atual && p.clientePagou && p.dataRecebimento && p.dataRecebimento < `${M.k}-01`) antes.push(x);
+    // O cartão, os dias do mês e a lista usam exatamente a mesma previsão.
+    if(etapa==='atraso'||etapa==='espera'){
+      if(p.dataRecebimento?.startsWith(M.k)) certo.push(x);
+      continue;
+    }
     if(!p.saldoFluxo && (p.idx > 0 || p.boleto || (p.fluxo && p.semEntrada)) && (!p.programado || p.boleto) && !p.clientePagou && s.entradaPaga !== false && dentro(p.dataCliente)) parc.push(x);
     if(p.idx === 0 && !p.semEntrada && !p.boleto && (p.status === 'aguardando' || s.entradaPaga === false) && dentro(s.dataEntrada)) ent.push(x);
   }
-  const soma = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
+  const soma = (xs, f) => moeda(xs.reduce((a, x) => a + moeda(f(x)), 0));
   const dd = {}; for(let i = 1; i <= M.dias; i++) dd[String(i).padStart(2, '0')] = {e: 0, a: 0, p: 0};
-  entrou.forEach(x => { const ponto = dd[x.p.dataPago.slice(8, 10)]; if(ponto) ponto.e += x.p.comissao; });
-  certo.forEach(x => { const ponto = dd[x.p.dataRecebimento.slice(8, 10)]; if(ponto) ponto[x.p.dataRecebimento < hoje ? 'a' : 'p'] += x.p.comissao; });
-  const falta = [...antes, ...certo].sort((a, b) => a.p.dataRecebimento.localeCompare(b.p.dataRecebimento));
-  const porCor = {}; falta.forEach(x => { if(x.p.corretor > 0.005 && !x.p.repassado) porCor[x.s.corretor || 'Sem corretor'] = (porCor[x.s.corretor || 'Sem corretor'] || 0) + x.p.corretor; });
-  return {certo: falta, antes, antesEmp: soma(antes, x => x.p.empresa), parc: parc.sort((a, b) => a.p.dataCliente.localeCompare(b.p.dataCliente)),
+  entrou.forEach(x => { const ponto = dd[x.p.dataPago.slice(8, 10)]; if(ponto) ponto.e += moeda(x.p.comissao); });
+  certo.forEach(x => { const ponto = dd[x.p.dataRecebimento.slice(8, 10)]; if(ponto) ponto[x.p.dataRecebimento < hoje ? 'a' : 'p'] += moeda(x.p.comissao); });
+  const falta = certo.sort((a, b) => a.p.dataRecebimento.localeCompare(b.p.dataRecebimento));
+  const porCor = {}; falta.forEach(x => { if(x.p.corretor > 0.005 && !x.p.repassado) porCor[x.s.corretor || 'Sem corretor'] = (porCor[x.s.corretor || 'Sem corretor'] || 0) + moeda(x.p.corretor); });
+  return {certo: falta, parc: parc.sort((a, b) => a.p.dataCliente.localeCompare(b.p.dataCliente)),
     ent: ent.sort((a, b) => String(a.s.dataEntrada).localeCompare(String(b.s.dataEntrada))), entrou: entrou.sort((a, b) => b.p.dataPago.localeCompare(a.p.dataPago)),
     emp: soma(falta, x => x.p.empresa), cor: soma(falta, x => x.p.repassado ? 0 : x.p.corretor) /* o que já foi adiantado ao corretor não vai de novo para ele */, entrouEmp: soma(entrou, x => x.p.empresa),
     programados: programados.sort((a,b) => a.p.dataRecebimento.localeCompare(b.p.dataRecebimento)),
@@ -113,13 +129,13 @@ function doMes(L, M, hoje){
 // faixa: quanto falta receber de cada construtora (tudo o que ainda não teve baixa) e quantos atrasaram
 function faixa(L){
   const F = new Map();
-  for(const {s, p} of L){
+  for(const {s, p, etapa} of L){
     if(p.pago) continue;
     const k = nz(s.construtora);
     if(!F.has(k)) F.set(k, {nome: s.construtora || 'Sem construtora', v: 0, n: 0, prog: 0});
     const g = F.get(k);
     g.v += p.comissao;
-    if(p.status === 'atrasado') g.n++;
+    if(etapa === 'atraso') g.n++;
     if(p.status === 'programado') g.prog += p.comissao;
   }
   return [...F.values()].filter(g => g.v > 0.005).sort((a, b) => b.v - a.v || a.nome.localeCompare(b.nome));
@@ -165,7 +181,7 @@ function prazos(t){
   for(const s of (t.vendas() || [])){
     if(!s || s.excluida) continue;
     for(const p of m.schedule(s).list){
-      if(!p.pago && p.status === 'atrasado') grupo(atr, s.construtora).itens.push({v: p.comissao, d: dias(p.dataRecebimento, hoje)});
+      if(!p.pago && p.comissao>.005 && etapaRepasse(s,p,hoje)==='atraso') grupo(atr, s.construtora).itens.push({v: p.comissao, d: dias(p.dataRecebimento, hoje)});
       if(p.pago && p.dataPago && p.dataPago >= inicio && !p.programado){
         const cp = (s.clientePagou || {})[p.idx];
         const dc = p.idx === 0 ? (s.entradaPaga !== false ? s.dataEntrada : '') : ((cp && cp.pago && cp.data) || (s.dataPrimeiraParcela ? p.dataCliente : ''));
@@ -197,8 +213,8 @@ function lerCaixa(chegou){
     Promise.resolve(cl.use('caixa')).then(f => f ? rc.modelo(f, hoje) : null).then(M => {
       CX.pedindo = false; CX.quando = Date.now();
       if(!M){ CX.sem = true; chegou(); return; }
-      CX.erro = '';
-      if(M !== CX.M){ CX.M = M; chegou(); }
+      const recuperou=!!CX.erro; CX.erro = '';
+      if(M !== CX.M || recuperou){ CX.M = M; chegou(); }
     }).catch(e => { CX.pedindo = false; CX.quando = Date.now(); CX.erro = (e && e.message) || 'erro'; chegou(); });
     return;
   }
@@ -224,7 +240,7 @@ function porAno(t, ano, ateDia){
     const alvos = [tot, mes[+d.slice(5, 7) - 1], grupo(proj, s.construtora), grupo(cor, s.corretor)].filter(Boolean), v = Number(s.valorImovel) || 0;
     if(!m.isActive(s)){ alvos.forEach(x => { x.dn++; x.dvgv += v; }); continue; }
     const sc = m.schedule(s), c = Number(sc.total) || 0, e = parteEmp(m, s, c), un = Number(m.nUnits(s)) || 1; let rec = 0, recEmp = 0, atr = 0, abre = 0;
-    for(const p of sc.list){ const q = Number(p.comissao) || 0; if(p.pago){ rec += q; recEmp += Number(p.empresa) || 0; } else { abre += q; if(p.status === 'atrasado') atr += q; } }
+    for(const p of sc.list){ const q = Number(p.comissao) || 0; if(p.pago){ rec += q; recEmp += Number(p.empresa) || 0; } else { abre += q; if(etapaRepasse(s,p,t.hoje())==='atraso') atr += q; } }
     if(ateDia && d <= ateDia) alvos.push(ate);
     alvos.forEach(x => { x.n++; x.un += un; x.vgv += v; x.com += c; x.emp += e; x.rec += rec; x.recEmp += recEmp; x.atr += atr; x.abre += abre; });
   }
@@ -254,12 +270,12 @@ function anos(t, lista){
 }
 // tudo o que ainda não entrou, de qualquer ano, e o que vence nos próximos 30, 60 e 90 dias
 function emAberto(t, L){
-  const m = t.motor, hoje = t.hoje(), r = {v: 0, emp: 0, n: 0, atr: 0, atrEmp: 0, atrN: 0, d30: 0, d60: 0, d90: 0}, lim = [30, 60, 90].map(n => addD(hoje, n));
+  const m = t.motor, hoje = t.hoje(), r = {v: 0, emp: 0, n: 0, atr: 0, atrEmp: 0, atrN: 0, d30: 0, d60: 0, d90: 0}, lim = [30, 60, 90].map(n => addD(hoje, n - 1));
   for(const {s, p} of L){
-    if(p.pago || !m.isActive(s)) continue;
-    const c = Number(p.comissao) || 0, e = Number(p.empresa) || 0, d = String(p.dataRecebimento || p.dataCliente || '');
+    if(p.pago || !m.isActive(s) || !(p.comissao>.005)) continue;
+    const c = moeda(p.comissao), e = moeda(p.empresa), d = String(p.dataRecebimento || '');
     r.v += c; r.emp += e; r.n++;
-    if(p.status === 'atrasado'){ r.atr += c; r.atrEmp += e; r.atrN++; }
+    if(etapaRepasse(s,p,hoje)==='atraso'){ r.atr += c; r.atrEmp += e; r.atrN++; }
     if(d >= hoje){ if(d <= lim[0]) r.d30 += c; if(d <= lim[1]) r.d60 += c; if(d <= lim[2]) r.d90 += c; }
   }
   return r;
@@ -312,7 +328,7 @@ function indicadores(Y, E, B, hoje, vend){
     T.com > 0 && {n: 'Já entrou', v: pc(T.rec, T.com), c: 'Do que foi vendido no ano, quanto já caiu na conta', x: `${R0(T.rec)} de ${R0(T.com)}`, pct: T.rec / T.com * 100},
     {n: 'Ainda a receber', v: R0(B.v), c: 'Comissão em aberto, incluindo repasses previstos', x: `${R0(B.emp)} são da Fortal`},
     {n: 'Atraso', v: pc(B.atr, B.v), c: 'Comissão atrasada sobre o que falta receber', x: B.atrN ? `${R0(B.atr)} em ${pl(B.atrN, 'pagamento', 'pagamentos')}` : 'Nada atrasado hoje', pct: B.v ? B.atr / B.v * 100 : 0, cor: 'r'},
-    {n: 'Próximos 30 dias', v: R0(B.d30), c: `Comissões previstas até ${dm(addD(hoje, 30))}, incluindo cronogramas sem confirmação`, x: `${R0(B.d60)} em 60 dias e ${R0(B.d90)} em 90`}]]);
+    {n: 'Próximos 30 dias', v: R0(B.d30), c: `Comissões previstas até ${dm(addD(hoje, 29))}, incluindo cronogramas sem confirmação`, x: `${R0(B.d60)} em 60 dias e ${R0(B.d90)} em 90`}]]);
   if(E && E.tot.receita > 0){
     const X = E.tot, parte = T.vgv > 0 ? T.emp / T.vgv : 0;
     g.push(['Resultado', [

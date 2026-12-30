@@ -34,7 +34,8 @@ const FILTRO_ANTIGO = {pendente: {balde: 'areceber'}, semana: {balde: 'areceber'
 const BRL0 = new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL', maximumFractionDigits: 0});
 const BRL2 = new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 2});
 const R0 = v => BRL0.format(Math.round(v || 0) || 0);
-const R2 = v => BRL2.format(Math.round((v || 0) * 100) / 100 || 0);
+const cent = v => Math.round((Number(v)||0)*100+1e-6)/100;
+const R2 = v => BRL2.format(cent(v));
 const curto = v => { const a = Math.abs(v || 0); if(a >= 1e6) return 'R$ ' + (v / 1e6).toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + ' mi'; if(a >= 1e4) return 'R$ ' + Math.round(v / 1e3).toLocaleString('pt-BR') + ' mil'; return R0(v); };
 const pl = (n, um, varios) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
 
@@ -93,7 +94,12 @@ const prazoEntrada = cfg => { const n = Math.round(Number(cfg && cfg.prazoEntrad
 // a mesma régua da tela Entradas: data combinada, ou a data da entrada, ou a venda mais o prazo
 const vencEntrada = (s, hoje, P) => (s.entradaCombinada && s.entradaCombinada.data) || s.dataEntrada || addD(s.dataVenda || s.dataEntrada || hoje, P);
 
-const PERIODOS = [['', 'Qualquer data'], ['hoje', 'Hoje'], ['ontem', 'Ontem'], ['semana', 'Esta semana'], ['semana-1', 'Semana passada'], ['prox7', 'Próximos 7 dias'], ['prox30', 'Próximos 30 dias'], ['mes', 'Este mês'], ['mes-1', 'Mês passado'], ['prox-mes', 'Próximo mês'], ['datas', 'Escolher datas…']];
+// Referência escolhida no painel. As demais janelas continuam disponíveis.
+function referencia(hoje){
+  const p=telas()?.periodo?.();
+  return p?.ano && p.mes>=1 && p.mes<=12 ? p.ano+'-'+String(p.mes).padStart(2,'0') : hoje.slice(0,7);
+}
+const PERIODOS = [['referencia','Mês do painel'],['', 'Qualquer data'], ['hoje', 'Hoje'], ['ontem', 'Ontem'], ['semana', 'Esta semana'], ['ateDom', 'De hoje a domingo'], ['semana-1', 'Semana passada'], ['prox7', 'Próximos 7 dias'], ['prox30', 'Próximos 30 dias'], ['mes', 'Este mês'], ['mes-1', 'Mês passado'], ['prox-mes', 'Próximo mês'], ['datas', 'Escolher datas…']];
 function intervalo(p, hoje, de, ate){
   const y = +hoje.slice(0, 4), m = +hoje.slice(5, 7), seg = segunda(hoje);
   const mes = (yy, mm) => { const d = new Date(yy, mm - 1, 1); return [iso(d), iso(new Date(d.getFullYear(), d.getMonth(), ultimoDia(d.getFullYear(), d.getMonth() + 1)))]; };
@@ -101,9 +107,11 @@ function intervalo(p, hoje, de, ate){
     case 'hoje': return [hoje, hoje];
     case 'ontem': return [addD(hoje, -1), addD(hoje, -1)];
     case 'semana': return [seg, addD(seg, 6)];
+    case 'ateDom': return [hoje, addD(seg, 6)];
     case 'semana-1': return [addD(seg, -7), addD(seg, -1)];
-    case 'prox7': return [hoje, addD(hoje, 7)];
-    case 'prox30': return [hoje, addD(hoje, 30)];
+    case 'prox7': return [hoje, addD(hoje, 6)];
+    case 'prox30': return [hoje, addD(hoje, 29)];
+    case 'referencia': { const k=referencia(hoje); return mes(+k.slice(0,4), +k.slice(5)); }
     case 'mes': return mes(y, m);
     case 'mes-1': return mes(y, m - 1);
     case 'prox-mes': return mes(y, m + 1);
@@ -114,7 +122,7 @@ function intervalo(p, hoje, de, ate){
 
 /* ---------- estado da tela ---------- */
 // corretores: nomes marcados; construtoras: nomes marcados já normalizados (nz); msel: a lista aberta ('corretor' ou 'construtora')
-const C = {balde: null, modo: 'lista', faixa: null, q: '', corretores: new Set(), construtoras: new Set(), msel: null, mselQ: '', mselAbrindo: false, tipo: '', periodo: '', de: '', ate: '', aberto: null, limite: 12, abertos: new Set(), fechados: new Set(), marcar: false, sel: new Set()};
+const C = {balde: null, modo: 'lista', faixa: null, q: '', corretores: new Set(), construtoras: new Set(), msel: null, mselQ: '', mselAbrindo: false, tipo: '', periodo: 'referencia', de: '', ate: '', aberto: null, limite: 12, abertos: new Set(), fechados: new Set(), marcar: false, sel: new Set()};
 const algumFiltro = () => !!(C.q || C.corretores.size || C.construtoras.size || C.tipo || C.periodo);
 const limparFiltros = () => { Object.assign(C, {q: '', tipo: '', periodo: '', de: '', ate: '', faixa: null, limite: 12, msel: null, mselQ: ''}); C.corretores.clear(); C.construtoras.clear(); };
 
@@ -130,13 +138,14 @@ function montar(t){
     const venc = s.entradaPaga === false ? vencEntrada(s, hoje, P) : null;
     const nParc = sc.list.length - (sc.list[0] && sc.list[0].semEntrada ? 0 : 1);
     for(const p of sc.list){
+      if(!(p.comissao>.005) || (sc.distrato&&!p.pago))continue;
       const etapa=window.RadarReceber?.etapa?.(s,p,hoje);
       const b = baldeDe(p, etapa, hoje);
       let idade = 0;
       if(b === 'atrasado') idade = dias(p.dataRecebimento, hoje);
       else if(b === 'cliente') idade = dias(p.dataCliente, hoje);
       else if(b === 'aguardando') idade = venc ? dias(venc, hoje) : 0;
-      const dref = p.pago ? (p.dataPago || p.dataCaixa || p.dataRecebimento || '') : (p.dataRecebimento || '');
+      const dref = p.pago ? (p.dataPago || '') : (p.dataRecebimento || '');
       const it = {p, s, sc, v, b, idade, venc, dref, nParc, rotulo: p.fluxo ? p.tipo : p.aDefinir ? (p.tipo === 'Financiamento' ? 'No financiamento' : 'Falta o cronograma') : p.idx === 0 && !p.semEntrada ? 'Entrada' : `${p.tipo} de ${nParc}`};
       itens.push(it); v.itens.push(it);
     }
@@ -172,11 +181,11 @@ function contar(F){
   const z = () => ({n: 0, vendas: new Set(), valor: 0, empresa: 0, corretor: 0, entrada: 0});
   const T = Object.fromEntries(BALDES.map(b => [b.id, z()]));
   for(const it of F){
-    const t = T[it.b]; t.n++; t.vendas.add(it.s.id); t.valor += it.p.comissao; t.empresa += it.p.empresa; t.corretor += it.p.corretor;
+    const t = T[it.b]; t.n++; t.vendas.add(it.s.id); t.valor += cent(it.p.comissao); t.empresa += cent(it.p.empresa); t.corretor += cent(it.p.corretor);
     if(it.b === 'aguardando' && it.p.idx === 0) t.entrada += it.p.comissao;
   }
   T.aguardando.n = T.aguardando.vendas.size;
-  T.falta = {n:T.atrasado.n+T.pago.n,valor:T.atrasado.valor+T.pago.valor};
+  T.falta = {n:T.atrasado.n+T.pago.n,valor:cent(T.atrasado.valor+T.pago.valor),empresa:cent(T.atrasado.empresa+T.pago.empresa)};
   return T;
 }
 
@@ -488,7 +497,7 @@ function linha(it, hoje, tudo){
   const {p, s, b} = it;
   const a = podeAgir() ? principal(it, hoje) : null;
   const agu = b === 'aguardando';
-  const valor = agu ? it.v.itens.filter(x => x.b === 'aguardando').reduce((x, y) => x + y.p.comissao, 0) : p.comissao;
+  const valor = agu ? (it.valorEntrada ?? it.p.comissao) : p.comissao;
   const sub = agu ? `entrada ${R2(p.comissao)}` : it.v.ceo || !p.corretor ? 'fica toda na empresa' : `empresa ${R2(p.empresa)}`;
   const tp = agu ? `Entrada + ${pl(Math.max(0, it.sc.list.length - 1), 'parcela', 'parcelas')}` : esc(it.rotulo);
   const sel = C.aberto && C.aberto.id === s.id && C.aberto.idx === p.idx ? ' sel' : '';
@@ -544,10 +553,22 @@ function grupos(L, hoje){
 }
 const aberto = g => C.abertos.has(g.k) || (!g.fechado && !C.fechados.has(g.k));
 
+// Na visão por venda, somar só as parcelas que passaram pelos filtros.
+function agruparEntrada(L){
+  const vistos=new Map(), result=[];
+  for(const it of L){
+    if(it.b!=='aguardando'){result.push(it);continue;}
+    if(!vistos.has(it.s.id)){
+      const linha={...it,valorEntrada:0};
+      vistos.set(it.s.id,linha);result.push(linha);
+    }
+    vistos.get(it.s.id).valorEntrada+=it.p.comissao;
+  }
+  return result;
+}
 function htmlLista(L, hoje, tudo){
   // aguardando: uma linha por venda (a entrada); o resto das parcelas vai junto
-  const vistos = new Set();
-  L = L.filter(it => { if(it.b !== 'aguardando') return true; if(vistos.has(it.s.id)) return false; vistos.add(it.s.id); return true; });
+  L = agruparEntrada(L);
   if(!L.length) return `<div class="rc-vazio">Nenhum lançamento nesta situação${algumFiltro() || C.faixa ? ' com esses filtros' : ''}.</div>`;
   let G;
   if(tudo){
@@ -558,7 +579,7 @@ function htmlLista(L, hoje, tudo){
   let feitas = 0, cortou = false;
   const cab = `<li class="rc-cab-lista rc-l" aria-hidden="true"><span>${C.balde === 'recebido' ? 'Recebido em' : C.balde === 'cliente' ? 'Venceu' : C.balde === 'aguardando' ? 'Entrada' : C.balde === 'avencer' ? 'Data prevista' : 'Prazo'}</span><span>Cliente</span><span>Lançamento</span>${tudo ? '<span>Situação</span>' : ''}<span style="text-align:right">Comissão</span><span></span></li>`;
   const corpo = G.map(g => {
-    const soma = g.itens.reduce((a, it) => a + (it.b === 'aguardando' ? it.v.itens.filter(x => x.b === 'aguardando').reduce((x, y) => x + y.p.comissao, 0) : it.p.comissao), 0);
+    const soma = g.itens.reduce((a, it) => a + (it.b === 'aguardando' ? (it.valorEntrada ?? it.p.comissao) : it.p.comissao), 0);
     const ab = aberto(g);
     let linhas = '';
     if(ab){
@@ -605,7 +626,7 @@ function htmlPorCliente(L, hoje){
       + `<div class="cl"><button type="button" class="rc-nome" data-abrir>${esc(g.s.cliente || 'Sem nome')}</button><small>${quem(g.s)}</small></div>`
       + `<div class="q">${desde(g, pl(n, b === 'aguardando' ? 'lançamento' : un.um, b === 'aguardando' ? 'lançamentos' : un.varios))}</div>`
       + `<div class="rc-prog"><div class="tr" role="img" aria-label="${esc(`recebido ${R0(g.recebido)} de ${R0(g.total)}`)}"><i style="width:${pct.toFixed(1)}%"></i></div><small>${pl(g.nPago, 'recebido', 'recebidos')} de ${g.v.itens.length} · ${R0(g.recebido)} de ${R0(g.total)}</small></div>`
-      + `<div class="vl"><b>${R2(g.soma)}</b><small>${g.v.ceo ? 'fica toda na empresa' : 'empresa ' + R2(g.itens.reduce((a, it) => a + it.p.empresa, 0))}</small></div>`
+      + `<div class="vl"><b>${R2(g.soma)}</b><small>${g.v.ceo ? 'fica toda na empresa' : 'empresa ' + R2(g.itens.reduce((a, it) => a + cent(it.p.empresa), 0))}</small></div>`
       + `</li>`;
   }).join('') + `</ul>` + (lista.length > max ? `<div class="rc-mais"><button type="button" class="btn sm" data-mais>Mostrar mais clientes</button></div>` : '');
 }
@@ -625,7 +646,7 @@ function htmlPorConstrutora(L){
     + `<div class="cl"><b style="font-size:13.5px">${esc(g.nome)}</b><div class="tr"><i style="width:${(g.soma / maxV * 100).toFixed(1)}%"></i></div></div>`
     + `<div class="q"><b>${pl(g.itens.length, 'lançamento', 'lançamentos')}</b><small>${pl(g.clientes.size, 'cliente', 'clientes')}</small></div>`
     + `<div class="q">${ATRASO.has(b) && g.idade > 0 ? `<b style="color:var(--crit)">${pl(g.idade, 'dia', 'dias')}</b><small>em atraso</small>` : `<b>${dm(b === 'recebido' ? g.ult : g.prox)}</b><small>${b === 'recebido' ? 'último recebido' : 'próximo repasse'}</small>`}</div>`
-    + `<div class="vl"><b>${R2(g.soma)}</b><small>empresa ${R2(g.itens.reduce((a, it) => a + it.p.empresa, 0))}</small></div>`
+    + `<div class="vl"><b>${R2(g.soma)}</b><small>empresa ${R2(g.itens.reduce((a, it) => a + cent(it.p.empresa), 0))}</small></div>`
     + `<div class="ac"><button type="button" class="btn sm" data-verco>Ver lançamentos</button></div>`
     + `</li>`).join('') + `</ul>`;
 }
@@ -633,8 +654,8 @@ function htmlPorConstrutora(L){
 function htmlIdade(L){
   const b = C.balde;
   if(!ATRASO.has(b)) return '';
-  const base = b === 'aguardando' ? (() => { const vs = new Set(); return L.filter(it => { if(vs.has(it.s.id)) return false; vs.add(it.s.id); return it.idade > 0; }); })() : L;
-  const val = it => b === 'aguardando' ? it.v.itens.filter(x => x.b === 'aguardando').reduce((x, y) => x + y.p.comissao, 0) : it.p.comissao;
+  const base = b === 'aguardando' ? agruparEntrada(L).filter(it=>it.idade>0) : L;
+  const val = it => b === 'aguardando' ? (it.valorEntrada ?? it.p.comissao) : it.p.comissao;
   if(!base.length) return '';
   return `<div class="rc-idade" role="group" aria-label="Há quanto tempo está em atraso">` + FAIXAS.map(f => {
     const xs = base.filter(it => faixaDe(it.idade) === f.id);
@@ -642,12 +663,14 @@ function htmlIdade(L){
   }).join('') + `</div>`;
 }
 
-function htmlFaixa(T){
+function htmlFaixa(T,hoje){
+  const mes=C.periodo==='referencia'?referencia(hoje):'';
+  const prazo=C.periodo && (C.periodo!=='datas'||C.de||C.ate)?'No prazo':'Aguardando';
   return `<div class="rc-faixa" role="group" aria-label="Situação dos lançamentos">` + CARTOES.map(b => {
     const t = T[b.id];
     const sub = t.n ? pl(t.n, b.um, b.varios) : b.id === 'aguardando' ? 'nenhuma venda' : b.dica;
-    const detalhe=b.id==='falta'?`<b>Em atraso ${R2(T.atrasado.valor)}</b> · Aguardando ${R2(T.pago.valor)}`:esc(sub);
-    return `<button type="button" class="rc-b ${b.id}${t.n ? '' : ' zero'}" data-balde="${b.id}" aria-pressed="${C.balde === b.id || (b.id==='falta' && REPASSES.has(C.balde))}" title="${esc(b.rot + ': ' + b.dica)}"><span class="r">${esc(b.rot)}</span><span class="v">${R2(t.valor)}</span><span class="s">${detalhe}</span></button>`;
+    const detalhe=b.id==='falta'?`<b>Em atraso ${R2(T.atrasado.valor)}</b> · ${prazo} ${R2(T.pago.valor)}<br>Fortal ${R2(t.empresa)}`:esc(sub);
+    return `<button type="button" class="rc-b ${b.id}${t.n ? '' : ' zero'}" data-balde="${b.id}" aria-pressed="${C.balde === b.id || (b.id==='falta' && REPASSES.has(C.balde))}" title="${esc(b.rot + ': ' + b.dica)}"><span class="r">${esc(b.rot)}${b.id==='falta'?(mes?' · '+mes.slice(5)+'/'+mes.slice(2,4):!C.periodo?' · geral':''):''}</span><span class="v">${R2(t.valor)}</span><span class="s">${detalhe}</span></button>`;
   }).join('') + `<button type="button" class="rc-b tudo" data-balde="tudo" aria-pressed="${C.balde === 'tudo'}"><span class="r">Ver tudo</span></button></div>`;
 }
 
@@ -718,7 +741,7 @@ function htmlBarra(t, D){
     + htmlMsel('corretor', corr, D)
     + htmlMsel('construtora', cons, D)
     + `<select data-campo="tipo" aria-label="Entrada ou parcelas">${op('', 'Entrada e parcelas', !C.tipo)}${op('entrada', 'Só entradas', C.tipo === 'entrada')}${op('parcela', 'Só parcelas', C.tipo === 'parcela')}</select>`
-    + `<select data-campo="periodo" aria-label="Período">${PERIODOS.map(([v, r]) => op(v, r, v === C.periodo)).join('')}</select>`
+    + `<select data-campo="periodo" aria-label="Período">${PERIODOS.map(([v, r]) => op(v, v==='referencia'?mesNome(referencia(D.hoje))+' · painel':r, v === C.periodo)).join('')}</select>`
     + (C.periodo === 'datas' ? `<span class="rc-datas">de <input type="date" data-campo="de" value="${esc(C.de)}" aria-label="De"> até <input type="date" data-campo="ate" value="${esc(C.ate)}" aria-label="Até"></span>` : '')
     + (algum ? `<button type="button" class="btn sm ghost rc-limpar" data-limpar>Limpar filtros</button>` : '')
     + `</div>`;
@@ -735,24 +758,24 @@ function desenhar(){
     ligar(el);
   }
   const D = montar(t);
-  const F = filtrar(D);
-  const T = contar(F);
   const fa = t.instFiltro ? t.instFiltro() : null;
   if(C.filtroApp === undefined) C.filtroApp = fa;
   else if(fa !== C.filtroApp){ C.filtroApp = fa; const m = FILTRO_ANTIGO[fa]; if(m) Object.assign(C, {balde: m.balde, periodo: m.periodo || '', modo: m.modo || 'lista', faixa: null, limite: 12}); }
+  const F = filtrar(D);
+  const T = contar(F);
   if(!C.balde) C.balde = CARTOES.find(b=>T[b.id].n)?.id || 'tudo';
   if(!MARCAVEL.has(C.balde) || !podeAgir()){ C.marcar = false; C.sel.clear(); }
   const tudo = C.balde === 'tudo' || C.balde === 'areceber' || C.balde === 'falta';
   const recortes = C.balde==='falta'||REPASSES.has(C.balde)
-    ? `<div class="rc-seg rc-repasses" role="group" aria-label="Filtrar repasses">${[['falta','A receber'],['atrasado','Em atraso'],['pago','Aguardando']].map(([k,n])=>
+    ? `<div class="rc-seg rc-repasses" role="group" aria-label="Filtrar repasses">${[['falta','A receber'],['atrasado','Em atraso'],['pago',C.periodo&&(C.periodo!=='datas'||C.de||C.ate)?'No prazo':'Aguardando']].map(([k,n])=>
       `<button type="button" data-recorte="${k}" aria-pressed="${C.balde===k}">${n} · ${T[k].n}</button>`).join('')}</div>` : '';
   const L = daSituacao(F);
   const nL = C.balde === 'aguardando' ? new Set(L.map(it => it.s.id)).size : L.length;
-  const soma = L.reduce((a, it) => a + it.p.comissao, 0), emp = L.reduce((a, it) => a + it.p.empresa, 0);
+  const soma = L.reduce((a, it) => a + cent(it.p.comissao), 0), emp = L.reduce((a, it) => a + cent(it.p.empresa), 0);
   const rotB = C.balde === 'tudo' ? 'Todos os lançamentos' : BALDE[C.balde].rot;
   const resumo = `<div class="rc-resumo" aria-live="polite"><b>${rotB}</b>${C.faixa ? ' · ' + esc(FAIXAS.find(f => f.id === C.faixa).rot) : ''} · <b>${pl(nL, C.balde === 'aguardando' ? 'venda' : 'lançamento', C.balde === 'aguardando' ? 'vendas' : 'lançamentos')}</b> · comissão <b>${R2(soma)}</b> · empresa <b>${R2(emp)}</b> · corretores <b>${R2(soma - emp)}</b></div>`;
   const modoBtn = (m, r) => `<button type="button" data-modo="${m}" aria-pressed="${C.modo === m}">${r}</button>`;
-  const head = `<div class="card-head"><div><h2>Cronograma de recebimentos</h2><p>Cada lançamento está em uma situação só. Clique numa delas para ver a lista.</p></div><div class="spacer"></div>`
+  const head = `<div class="card-head"><div><h2>Cronograma de recebimentos</h2><p>Os cartões mostram a comissão bruta. Clique para conferir a lista e a parte da Fortal.</p></div><div class="spacer"></div>`
     + `<div class="rc-cab-acoes"><div class="rc-seg" role="group" aria-label="Como ver">${modoBtn('lista', 'Lista')}${modoBtn('cliente', 'Por cliente')}${modoBtn('construtora', 'Por construtora')}</div>${podeExportar() ? '<button type="button" class="btn sm ghost" data-acao="exportar">Exportar</button>' : ''}</div></div>`;
   const corpo = C.modo === 'cliente' ? htmlPorCliente(L, D.hoje) : C.modo === 'construtora' ? htmlPorConstrutora(L) : htmlLista(L, D.hoje, tudo);
   const foco = document.activeElement && el.contains(document.activeElement) ? (document.activeElement.dataset.campo || null) : null;
@@ -763,7 +786,7 @@ function desenhar(){
   const mLista = C.msel ? el.querySelector('.msel-pop .msel-lista') : null;
   const mRola = mLista ? mLista.scrollTop : 0;
   C.lista = L;
-  el.innerHTML = head + htmlFaixa(T) + htmlBarra(t, D) + recortes + htmlIdade(tudo ? [] : F.filter(it => it.b === C.balde)) + resumo + htmlMarcar(L) + corpo + htmlSel(D);
+  el.innerHTML = head + htmlFaixa(T,D.hoje) + htmlBarra(t, D) + recortes + htmlIdade(tudo ? [] : F.filter(it => it.b === C.balde)) + resumo + htmlMarcar(L) + corpo + htmlSel(D);
   document.body.classList.add('rc-ativo');
   if(foco){ const f = el.querySelector(`[data-campo="${foco}"]`); if(f){ f.focus(); if(cur != null && f.setSelectionRange) try{ f.setSelectionRange(cur, cur); }catch(e){} } }
   if(C.msel){
@@ -1172,7 +1195,7 @@ function ligar(el){
 window.RadarCronograma = {
   desenhar(){ try{ desenhar(); }catch(e){ console.error(e); document.body.classList.remove('rc-ativo'); } },
   // abre a tela já numa situação (atalhos do painel inicial); extra.construtora deixa só essa construtora marcada
-  abrir(balde, extra){ limparFiltros(); Object.assign(C, {balde: balde || null, faixa: (extra && extra.faixa) || null, modo: (extra && extra.modo) || 'lista', periodo: (extra && extra.periodo) || ''}); if(extra && extra.construtora) C.construtoras.add(nz(extra.construtora)); const t = telas(); if(t && t.ir) t.ir('installments'); else desenhar(); },
+  abrir(balde, extra){ limparFiltros(); Object.assign(C, {balde: balde || null, faixa: (extra && extra.faixa) || null, modo: (extra && extra.modo) || 'lista', periodo: extra?.periodo ?? (balde==='falta'?'referencia':'')}); if(extra && extra.construtora) C.construtoras.add(nz(extra.construtora)); const t = telas(); if(t && t.ir) t.ir('installments'); else desenhar(); },
   abrirVenda(id, idx){ C.aberto = {id, idx: idx || 0}; desenhar(); },
   // só o painel, por cima da tela em que se está; volta = o seletor que recebe o foco ao fechar
   detalhe(id, idx, volta){ C.aberto = {id, idx: idx || 0}; C.volta = volta || null; repintar(); },

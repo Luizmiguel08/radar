@@ -25,7 +25,7 @@ function resumo(rows,un,vgv,com,di,extra,vend){
   const total=soma(rows,x=>x.sc.recebido),pendente=soma(rows,x=>x.sc.pendente+Math.max(0,x.sc.restante||0)),atraso=rows.filter(x=>x.sc.list.some(p=>p.etapa==='atraso')).length;
   $('salesSum').innerHTML=`<div class="fg-kpis">${vend?card('Vendas',vend.n,['Valendo '+vend.partes.valendo.n,fora(vend.partes.caiu.n,vend.partes.falta.n)].filter(Boolean).join(' · ')):card('Vendas ativas',rows.length,un+(un===1?' unidade':' unidades')+' · '+di+(di===1?' distrato':' distratos'))}
     ${vend?card('VGV vendido',moeda(vend.vgv),vend.n>vend.partes.valendo.n?'Valendo '+moeda(vend.partes.valendo.vgv):'Valor dos imóveis','ouro'):card('VGV',moeda(vgv),'Valor dos imóveis','ouro')}${card('Comissão bruta',moeda(com),moeda(total)+' recebidos','verde')}
-    ${card('A receber',moeda(pendente),atraso?atraso+(atraso===1?' venda com atraso':' vendas com atraso'):'Sem repasse atrasado',atraso?'vermelho':'azul')}</div>${extra||''}`;
+    ${card('Saldo bruto das vendas',moeda(pendente),atraso?atraso+(atraso===1?' venda com atraso':' vendas com atraso'):'Sem repasse atrasado',atraso?'vermelho':'azul')}</div>${extra||''}`;
 }
 const conferirRepasse=p=>p.etapa==='programado'&&(!p.dataRecebimento||p.dataRecebimento<window.RadarTelas?.hoje?.());
 function situacao(s,sc){

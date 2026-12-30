@@ -293,8 +293,10 @@ let B = null, ultimoHtml = '', primeira = true, copiou = '';
 function juntar(t){
   const hoje = t.hoje(), L = C.lancamentos(t), h = hoje.slice(0, 7);
   B = {t, hoje, h, L, anos: C.anos(t,L), aberto: C.emAberto(t, L), faixa: C.faixa(L), prazos: C.prazos(t), vista: {}, porAno: {}, radar: {}, ger: {}, ext: {}, mes: {},
-    atr: L.filter(x => !x.p.pago && x.p.status === 'atrasado').sort((a, b) => b.p.comissao - a.p.comissao || a.p.dataRecebimento.localeCompare(b.p.dataRecebimento))};
-  if(!E.k || E.k === E.h || !B.anos.includes(E.ano)) escolher(h);
+    atr: L.filter(x => !x.p.pago && x.etapa === 'atraso').sort((a, b) => b.p.comissao - a.p.comissao || a.p.dataRecebimento.localeCompare(b.p.dataRecebimento))};
+  const p=t.periodo?.();
+  if(p?.mes>=1 && p.mes<=12 && B.anos.includes(+p.ano)) escolher(p.ano+'-'+String(p.mes).padStart(2,'0'));
+  else if(!E.k || E.k === E.h || !B.anos.includes(E.ano)) escolher(h);
   E.h = h;
 }
 // Um único mês governa a torre, o quadro mensal e a tabela anual.
@@ -404,20 +406,20 @@ function cobrarHoje(q){
 }
 // o que também pede ação: vendas do CRM esperando revisão (só o dono) e cobranças com mais de 30 dias
 function avisos(){
-  const v30 = B.L.filter(({p}) => !p.pago && ((p.status === 'atrasado' && p.dataRecebimento && dias(p.dataRecebimento, B.hoje) > 30) || (p.status === 'cliente' && p.dataCliente && dias(p.dataCliente, B.hoje) > 30)));
+  const v30 = B.L.filter(({p,etapa}) => !p.pago && ((etapa === 'atraso' && p.dataRecebimento && dias(p.dataRecebimento, B.hoje) > 30) || (p.status === 'cliente' && p.dataCliente && dias(p.dataCliente, B.hoje) > 30)));
   const l = []; crmVisto = numeroCrm();
   if(crmVisto && CEL.matches) l.push(`<button type="button" class="in-lin" data-ir="crm"><span class="q"><b>${pl(crmVisto, 'venda do CRM', 'vendas do CRM')}</b><span>Para conferir e lançar</span></span><span class="in-ab">Abrir</span></button>`);
   if(v30.length) l.push(`<button type="button" class="in-lin" data-v30="${v30.length}" data-ir="cobrancas"><span class="q"><b>${pl(v30.length, 'cobrança vencida', 'cobranças vencidas')} há mais de 30 dias</b><span>${curto(S(v30, x => x.p.comissao))} de comissão, com clientes e construtoras</span></span><span class="in-ab">Ver</span></button>`);
   return l.length ? `<div data-acoes>${l.join('')}</div>` : '';
 }
 function porDentro(M, D){
-  const dom = domingo(B.hoje), sem = B.L.filter(x => !x.p.pago && !['atrasado', 'cliente', 'aguardando'].includes(x.p.status) && x.p.dataRecebimento && x.p.dataRecebimento >= B.hoje && x.p.dataRecebimento <= dom);
-  const progSemana = sem.filter(x => x.p.status === 'programado');
+  const dom = domingo(B.hoje), sem = B.L.filter(x => ['espera','programado','futuro'].includes(x.etapa) && x.p.dataRecebimento >= B.hoje && x.p.dataRecebimento <= dom);
+  const progSemana = sem.filter(x => x.etapa === 'programado');
   const V = M.atual || M.passou ? C.vendasDe(B.t, `${M.k}-01`, M.atual ? B.hoje : M.fim) : null, cel = CEL.matches;
   const l = (card, rot, v, s, q) => `<li><button type="button" class="in-lin" data-card="${card}" data-ver="${card}" aria-expanded="${E.lista === card}"${q ? '' : ' disabled'}><span class="q"><b>${rot}</b><span>${s}</span></span><span class="vl"><span class="v">${v}</span>${q ? `<small class="ou">${E.lista === card ? 'Fechar' : 'Ver a lista'}</small>` : ''}</span></button>${cel && E.lista === card ? lista(M, D) : ''}</li>`;
   const X = V ? vendDe(M.k) : null;
   return `<section class="in-sec" data-bloco="dentro"><div class="in-cab"><h2>Por dentro de ${M.nome}</h2></div><ul>`
-    + l('cor', 'Vai para os corretores', R0(D.cor), D.porCor.length ? `${pl(D.porCor.length, 'corretor recebe', 'corretores recebem')} do que falta entrar` : 'Nenhum corretor recebe ainda', D.certo.filter(x => x.p.corretor > .005).length)
+    + l('cor', 'Vai para os corretores', R0(D.cor), D.porCor.length ? `${pl(D.porCor.length, 'corretor recebe', 'corretores recebem')} do que falta entrar` : 'Nenhum corretor recebe ainda', D.certo.filter(x => !x.p.repassado && x.p.corretor > .005).length)
     + (D.programados.length ? l('prog', 'Repasses previstos no cronograma', R0(D.progCom), `${pl(D.programados.length, 'repasse', 'repasses')} sem confirmação de pagamento do cliente · ${R0(D.progEmp)} para a Fortal`, D.programados.length) : '')
     + l('parc', 'Parcelas dos clientes em aberto', R0(D.parcCli), D.parc.length ? `${pl(D.parc.length, 'parcela', 'parcelas')}, ${D.parc.length === 1 ? 'gera' : 'geram'} ${R0(D.parcCom)} de comissão` : 'Nenhuma parcela em aberto', D.parc.length)
     + l('ent', 'Entradas dos clientes em aberto', R0(D.entCli), D.ent.length ? `${pl(D.ent.length, 'entrada', 'entradas')}, ${D.ent.length === 1 ? 'libera' : 'liberam'} ${R0(D.entCom)} de comissão` : `Nenhuma entrada vence ${M.atual ? 'até o fim do mês' : 'no mês'}`, D.ent.length)
@@ -443,7 +445,7 @@ function lista(M, D){
   const c = E.lista, porData = (a, b) => a.p.dataRecebimento.localeCompare(b.p.dataRecebimento); let tit = '', sub = '', xs = [], dt, tag = () => '', c1 = 'Comissão', c2 = 'Da Fortal', v1 = x => x.p.comissao, v2 = x => x.p.empresa, rot = 'Prazo', bt = '';
   const prazo = x => { const d = x.p.dataRecebimento; if(d < B.hoje) return `<span class="in-tag al">${pl(dias(d, B.hoje), 'dia', 'dias')} de atraso</span>`; if(d === B.hoje) return '<span class="in-tag hj">prazo hoje</span>'; const m = B.t.motor; return `<span class="in-tag">${esc(x.p.programado ? 'cronograma' : m.regra && m.textoRegra ? m.textoRegra(m.regra(x.s.construtora)).toLowerCase() : '')}</span>`; };
   if(c === 'entrou'){ tit = `O que entrou em ${M.nome}`; sub = 'Do mais recente para o mais antigo. Da Fortal: já sem a parte do corretor.'; xs = D.entrou; dt = x => x.p.dataPago; rot = 'Entrou em'; }
-  else if(c === 'emp'){ tit = M.atual ? `O que falta entrar em ${M.nome}` : M.passou ? `O que ficou para trás em ${M.nome}` : `Certo para ${M.nome}`; sub = `O cliente já pagou e a construtora ainda não.${D.antes.length ? ' Os primeiros são atrasados de meses anteriores.' : ''}`; xs = D.certo; dt = x => x.p.dataRecebimento; tag = prazo; }
+  else if(c === 'emp'){ tit = M.atual ? `O que falta entrar em ${M.nome}` : M.passou ? `O que ficou para trás em ${M.nome}` : `Certo para ${M.nome}`; sub = 'Pagamento do cliente confirmado e repasse previsto para este mês, ainda sem baixa.'; xs = D.certo; dt = x => x.p.dataRecebimento; tag = prazo; }
   else if(c === 'prog'){
     tit = `Repasses previstos em ${M.nome} de ${M.ano}`;
     sub = 'A data é uma previsão da construtora. A entrada paga não confirma as demais parcelas do cliente nem o recebimento da comissão.';
@@ -451,7 +453,7 @@ function lista(M, D){
     tag = x => dt(x) < B.hoje ? '<span class="in-tag">conferir previsão</span>' : '<span class="in-tag">programado</span>';
   }
   else if(c === 'atr'){ tit = 'Atrasado hoje pelas construtoras'; sub = 'O cliente já pagou, o prazo da construtora passou e a comissão não entrou.'; xs = B.atr.slice().sort(porData); dt = x => x.p.dataRecebimento; tag = prazo; bt = '<button type="button" class="in-liga" data-ir="atrasado">Ver em Recebimentos</button>'; }
-  else if(c === 'cor'){ tit = `Quanto cada corretor recebe em ${M.nome}`; sub = D.porCor.map(([n, v]) => `${esc(n)} ${R0(v)}`).join(', ') + '.'; xs = D.certo.filter(x => x.p.corretor > .005).sort((a, b) => String(a.s.corretor).localeCompare(String(b.s.corretor)) || porData(a, b)); dt = x => x.p.dataRecebimento; tag = prazo; c2 = 'Do corretor'; v2 = x => x.p.corretor; }
+  else if(c === 'cor'){ tit = `Quanto cada corretor recebe em ${M.nome}`; sub = D.porCor.map(([n, v]) => `${esc(n)} ${R0(v)}`).join(', ') + '.'; xs = D.certo.filter(x => !x.p.repassado && x.p.corretor > .005).sort((a, b) => String(a.s.corretor).localeCompare(String(b.s.corretor)) || porData(a, b)); dt = x => x.p.dataRecebimento; tag = prazo; c2 = 'Do corretor'; v2 = x => x.p.corretor; }
   else if(c === 'parc' || c === 'ent'){ const p = c === 'parc'; tit = p ? `Parcelas dos clientes em ${M.nome}` : `Entradas dos clientes em ${M.nome}`; sub = p ? 'Ainda sem pagamento confirmado. Quando o cliente pagar, a comissão passa para "Falta entrar".' : 'A comissão de cada venda só anda quando o cliente paga a entrada.'; xs = p ? D.parc : D.ent; dt = p ? x => x.p.dataCliente : x => x.s.dataEntrada; tag = x => dt(x) < B.hoje ? '<span class="in-tag al">vencida</span>' : ''; rot = 'Vence em'; c1 = p ? 'Parcela' : 'Entrada'; v1 = x => x.p.valorCliente; c2 = p ? 'Comissão' : 'Libera'; v2 = x => x.p.comissao; bt = `<button type="button" class="in-liga" data-ir="${p ? 'cliente' : 'aguardando'}">Ver em Recebimentos</button>`; }
   else return '';
   const corpo = CEL.matches
@@ -702,7 +704,11 @@ function ligar(el){
   el.addEventListener('keydown', e => { if(!e.target.classList || !e.target.classList.contains('in-dias')) return; const M = mesDe(E.k), d = E.dia || (M.atual ? +B.hoje.slice(8, 10) : 1), p = {ArrowRight: d + 1, ArrowUp: d + 1, ArrowLeft: d - 1, ArrowDown: d - 1, Home: 1, End: M.dias}[e.key]; if(p != null){ e.preventDefault(); marcarDia(el, p); } });
 }
 CEL.addEventListener('change', () => { if(aberta()) pintar(); });
-window.addEventListener('radar-crm', () => { if(aberta() && B) pintar(); });
+window.addEventListener('radar-crm', () => {
+  if(!B)return;
+  B.porAno={};
+  if(aberta())pintar();
+});
 
 /* ---------- atalhos para as outras telas ---------- */
 function ir(k){
@@ -714,7 +720,7 @@ function ir(k){
   if(k === 'vendas') return tela('sales');
   if(k.startsWith('cons:') || k.startsWith('atr:')){ const nome = k.slice(k.indexOf(':') + 1); return cr && cr.abrir ? cr.abrir(k[0] === 'a' ? 'atrasado' : 'tudo', {construtora: nome}) : tela('installments'); }
   if(k.startsWith('venda:')){ const [, id, idx] = k.split(':'); tela('installments'); if(cr && cr.abrirVenda) cr.abrirVenda(id, Number(idx) || 0); return; }
-  if(cr && cr.abrir) return k === 'semana' ? cr.abrir('areceber', {periodo: 'semana'}) : cr.abrir(k);
+  if(cr && cr.abrir) return k === 'semana' ? cr.abrir('areceber', {periodo: 'ateDom'}) : cr.abrir(k);
   return tela('installments');
 }
 

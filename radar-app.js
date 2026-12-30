@@ -78,6 +78,13 @@ const est = { vendas: new Map(), logs: new Map(), acessos: new Map(), geral: nul
 const ouvintes = { vendas: new Set(), logs: new Set(), acessos: new Set(), geral: new Set() };
 const pendentes = new Map();   // id da venda → escritas em andamento (não deixa a leitura antiga desfazer a tela)
 let pendGeral = 0;
+const gravando = () => pendGeral > 0 || pendentes.size > 0;
+let versaoLocal = 0, completaPendente = false;
+function fimDeEdicao(){
+  versaoLocal++;
+  if(cacheAdiado && !gravando()) salvarCache();
+  if(completaPendente && !gravando()) atualizarLogo(60);
+}
 const nivel = () => sessao && sessao.nivel;
 
 function snapDoc(id, dados){ return { id, exists: dados != null, data: () => dados == null ? undefined : clone(dados) }; }
@@ -92,10 +99,13 @@ function emitir(nome){
 }
 function emitirTudo(){ ['geral', 'vendas', 'logs', 'acessos'].forEach(emitir); }
 
-let cacheT = null;
+let cacheT = null, cacheAdiado = false;
 function salvarCache(){
   clearTimeout(cacheT);
+  cacheAdiado = false;
   cacheT = setTimeout(() => {
+    if(!codigo || LS.get(K.codigo) !== codigo) return;
+    if(gravando()){ cacheAdiado = true; return; }
     LS.set(K.cache, JSON.stringify({ rev: est.rev, geral: est.geral, salvoEm: est.atualizadoEm || Date.now(),
       vendas: [...est.vendas.values()], logs: [...est.logs.values()], acessos: [...est.acessos.values()] }));
   }, 1500);
@@ -113,22 +123,18 @@ function lerCache(){
 
 function aplicar(r){
   const mud = new Set();
-  const pend = id => (pendentes.get(id) || 0) > 0;
   if(r.completo){
-    const novo = new Map();
-    (r.vendas || []).forEach(v => { if(!pend(v.id)) novo.set(v.id, v); });
-    pendentes.forEach((n, id) => { if(n > 0 && est.vendas.has(id)) novo.set(id, est.vendas.get(id)); });
-    est.vendas = novo;
+    est.vendas = new Map((r.vendas || []).map(v => [v.id, v]));
     est.logs = new Map((r.logs || []).map(v => [v.id, v]));
     est.acessos = new Map((r.acessos || []).map(v => [v.id, v]));
     ['vendas', 'logs', 'acessos'].forEach(n => mud.add(n));
   }else{
-    (r.vendas || []).forEach(v => { if(!pend(v.id)){ est.vendas.set(v.id, v); mud.add('vendas'); } });
-    (r.removidas || []).forEach(id => { if(!pend(id) && est.vendas.delete(id)) mud.add('vendas'); });
+    (r.vendas || []).forEach(v => { est.vendas.set(v.id, v); mud.add('vendas'); });
+    (r.removidas || []).forEach(id => { if(est.vendas.delete(id)) mud.add('vendas'); });
     (r.logs || []).forEach(v => { est.logs.set(v.id, v); mud.add('logs'); });
     (r.acessos || []).forEach(v => { est.acessos.set(v.id, v); mud.add('acessos'); });
   }
-  if(r.geral && !pendGeral){ est.geral = r.geral; mud.add('geral'); }
+  if(r.geral){ est.geral = r.geral; mud.add('geral'); }
   if(r.crm !== undefined && r.crm !== null) contagemCrm(Number(r.crm) || 0);
   const primeira = !est.carregado;
   est.rev = Number(r.rev) || 0; est.carregado = true; est.atualizadoEm = Date.now();
@@ -160,21 +166,33 @@ let validadoNoRadar = false;
 let rodando = null, deNovo = false, ultimaCompleta = 0, timer = null;
 async function atualizar(forcar){
   if(!codigo) return;
+  if(forcar) completaPendente = true;
   if(rodando){ deNovo = true; return rodando; }
+  if(gravando()){ completaPendente = true; return; }
   rodando = (async () => {
-    const completa = forcar || !est.carregado || Date.now() - ultimaCompleta > CFG.completaCada;
+    const versao = versaoLocal, acesso = codigo, salvo = LS.get(K.codigo);
+    const completa = completaPendente || !est.carregado || Date.now() - ultimaCompleta > CFG.completaCada;
+    completaPendente = false;
     try{
       const r = await rpc('radar_dados', {p_codigo: codigo, p_desde: completa ? 0 : est.rev});
+      if(acesso !== codigo || LS.get(K.codigo) !== salvo) return;
       if(r && r.ok === false){ acessoRecusado(r); return; }
       if(r.nivel && sessao && (r.nivel !== sessao.nivel || (r.corretor || null) !== (sessao.corretor || null))){ trocouNivel(); return; }
+      // Não aplicar uma leitura anterior à edição nem avançar a revisão
+      // ignorando registros em gravação. Reconciliar tudo ao terminar a fila.
+      if(versao !== versaoLocal || gravando()){
+        completaPendente = true;
+        if(!gravando()) deNovo = true;
+        return;
+      }
       aplicar(r);
       validadoNoRadar = true;
       if(r.completo) ultimaCompleta = Date.now();
       estadoConexao(true);
       if(Date.now() - vgvCrm.em > 6e5) carregarVgv();
-    }catch(e){ estadoConexao(false); }
+    }catch(e){ if(completa) ultimaCompleta = 0; estadoConexao(false); }
   })();
-  try{ await rodando; }finally{ rodando = null; if(deNovo){ deNovo = false; setTimeout(() => atualizar(), 60); } }
+  try{ await rodando; }finally{ rodando = null; if(deNovo){ deNovo = false; atualizarLogo(60); } }
 }
 let atualizarT = null;
 function atualizarLogo(ms){ clearTimeout(atualizarT); atualizarT = setTimeout(() => atualizar(), ms || 400); }
@@ -188,6 +206,10 @@ window.addEventListener('focus', () => { if(codigo && Date.now() - est.atualizad
 
 function estadoConexao(ok){
   est.online = ok;
+  // Mesmo sem lançamentos novos, a virada do dia muda as filas e os prazos.
+  const dia = window.RadarTelas?.hoje?.(), agora = new Date();
+  const local = [agora.getFullYear(), String(agora.getMonth()+1).padStart(2,'0'), String(agora.getDate()).padStart(2,'0')].join('-');
+  if(est.carregado && dia && dia !== local) emitir('vendas');
   const b = $('banner');
   if(b){
     if(ok){ if(b.dataset.ra){ b.classList.remove('show'); b.textContent = ''; delete b.dataset.ra; } }
@@ -217,11 +239,10 @@ function escritaVenda(id, mudar, fn, args){
   mudar();
   emitir('vendas');
   marcar(id, 1);
-  return escrever(fn, args).then(r => { marcar(id, -1); return r; }, e => {
-    marcar(id, -1);
+  return escrever(fn, args).catch(e => {
     if(antes === undefined) est.vendas.delete(id); else est.vendas.set(id, antes);
     emitir('vendas'); throw e;
-  });
+  }).finally(() => { marcar(id, -1); fimDeEdicao(); });
 }
 const novoId = () => Date.now().toString(36) + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => (b % 36).toString(36)).join('');
 
@@ -243,7 +264,8 @@ function refDoc(col, id){
       if(col === 'config' && id === 'geral'){
         const antes = est.geral; est.geral = dados; emitir('geral'); pendGeral++;
         return escrever('radar_ajustes_salvar', {p_geral: dados, p_quem: operador()})
-          .then(r => { pendGeral--; return r; }, e => { pendGeral--; est.geral = antes; emitir('geral'); throw e; });
+          .catch(e => { est.geral = antes; emitir('geral'); throw e; })
+          .finally(() => { pendGeral--; fimDeEdicao(); });
       }
       if(col === 'resumo') return escrever('radar_resumo_salvar', {p_dados: dados});
       return Promise.reject(new Error('Coleção não usada pelo app: ' + col));
@@ -1092,12 +1114,13 @@ function botaoCrm(){
 async function carregarFila(){
   if(nivel() !== 'admin' || !codigo) return null;
   if(crm.carregando) return crm.carregando;
+  const atualizarVgv = !!vgvCrm.em;
   crm.carregando = (async () => {
     try{
       const r = await rpc('radar_crm_fila', {p_codigo: codigo});
       if(r && r.ok === false){ crm.erro = erroDoServidor(r).message; return null; }
       crm.fila = r; crm.erro = '';
-      if(vgvCrm.em) carregarVgv(); // a fila mudou: a conta do mês muda junto
+      if(atualizarVgv) carregarVgv(true); // a fila mudou: a conta do mês muda junto
       crm.n = r.itens.filter(i => i.status === 'pendente' || (i.status === 'aprovada' && i.mudouDepois)).length; crm.visto = crm.n;
     }catch(e){ crm.erro = e && e.rede ? 'Sem internet para carregar as vendas do CRM.' : 'Não deu para carregar as vendas do CRM agora.'; }
     finally{ pintarCrm(); window.dispatchEvent(new Event('radar-crm')); }
@@ -1107,13 +1130,22 @@ async function carregarFila(){
 }
 // a lista inteira das vendas do CRM (só leitura), para o VGV do mês ser igual ao de lá. A fila só guarda 30 dias de decisões.
 // Sem ela (banco antigo ou sem internet), o dono usa a fila e o time usa o que está no Radar
-const vgvCrm = { lista: null, em: 0, lendo: null };
-function carregarVgv(){
+const vgvCrm = { lista: null, em: 0, lendo: null, repetir: false };
+function carregarVgv(filaMudou=false){
   if(!['admin', 'time'].includes(nivel()) || !codigo) return Promise.resolve(null);
-  if(vgvCrm.lendo) return vgvCrm.lendo;
+  if(vgvCrm.lendo){
+    if(filaMudou) vgvCrm.repetir = true;
+    return vgvCrm.lendo;
+  }
   vgvCrm.em = Date.now();
-  vgvCrm.lendo = rpc('radar_crm_vgv', {p_codigo: codigo}).then(r => { if(r && r.ok && Array.isArray(r.itens)) vgvCrm.lista = r; }, () => {})
-    .then(() => { vgvCrm.lendo = null; window.dispatchEvent(new Event('radar-crm')); return vgvCrm.lista; });
+  vgvCrm.lendo = rpc('radar_crm_vgv', {p_codigo: codigo}).catch(() => null).then(r => {
+    vgvCrm.lendo = null;
+    // A leitura em curso pode ter precedido uma aprovação no CRM.
+    if(vgvCrm.repetir){ vgvCrm.repetir = false; return carregarVgv(); }
+    if(r?.ok && Array.isArray(r.itens)) vgvCrm.lista = r;
+    window.dispatchEvent(new Event('radar-crm'));
+    return vgvCrm.lista;
+  });
   return vgvCrm.lendo;
 }
 const itemCrm = id => ((crm.fila && crm.fila.itens) || []).find(i => i.crmId === id);
