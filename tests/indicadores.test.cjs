@@ -23,7 +23,7 @@ function venda(id, datas, extra={}) {
     ...extra
   };
 }
-function ambiente(vendas) {
+function ambiente(vendas,hoje='2026-12-30',cx=null) {
   const nos={}, eventos={},classList={add(){},remove(){},toggle(){}};
   const elemento=()=>({
     classList,querySelector:()=>null,querySelectorAll:()=>[],focus(){},scrollIntoView(){},
@@ -40,6 +40,7 @@ function ambiente(vendas) {
       querySelector:()=>null,querySelectorAll:()=>[],head:{appendChild(){}},createElement:elemento}
   });
   ctx.window=ctx;
+  ctx.RadarCaixaNucleo=require('../caixa.js');
   const motor=vm.runInContext('(()=>{const cfg={corretores:[],construtoras:[]},today=hoje;'+
     trecho('const pad = n =>','const monthKey =')+'const weekBounds=()=>["2026-12-28","2027-01-03"];'+
     trecho('function isCeo(nome)','function allInstallments()')+
@@ -49,7 +50,7 @@ function ambiente(vendas) {
     contaVgv:()=>ctx.RadarRegras,periodo:()=>periodo,definirPeriodo(k){periodo={ano:+k.slice(0,4),mes:+k.slice(5)};},
     ir(aba){if(aba==='receber')ctx.RadarReceber.desenhar();}
   };
-  for(const nome of ['regras.js','painel.js','planilha.js','receber.js','cronograma.js','fortal-executivo.js']){
+  for(const nome of ['regras.js','painel.js','planilha.js','receber.js','cronograma.js','comparativo-anual.js','fortal-executivo.js']){
     let fonte=ler(nome);
     if(nome==='cronograma.js') fonte=fonte.replace('window.RadarCronograma = {','window.RadarCronograma = {montar,filtrar,contar,daSituacao,intervalo,');
     if(nome==='fortal-executivo.js') fonte=fonte.replace('root.FortalExecutivo={','root.FortalExecutivo={snapshot,model,');
@@ -59,7 +60,11 @@ function ambiente(vendas) {
   const dados=fx.snapshot(t,r,null,ctx.RadarRegras);
   const clicar=dataset=>eventos.fortalExecutivoclick({target:{closest:()=>({dataset,closest:()=>null})}});
   const mudar=(id,value)=>eventos.fortalExecutivochange({target:{id,value}});
-  return {t,c,r,cr,fx,nos,pl,clicar,mudar,model:period=>fx.model(dados,{period})};
+  if(cx){
+    c.caixa=()=>({M:cx});
+    ctx.document.querySelector=q=>q.includes('data-v="caixa"')?{classList}:null;
+  }
+  return {dados,ctx,t,c,r,cr,fx,nos,pl,clicar,mudar,model:period=>fx.model(dados,{period})};
 }
 const cent=v=>Math.round(v*100);
 const contratos=()=>[
@@ -549,4 +554,156 @@ test('o nome do corretor e os dados da parcela são exibidos como texto',()=>{
   assert.match(nos.fxRateio.innerHTML,/A &lt;B&gt;/);
   assert.match(nos.fxRateio.innerHTML,/C &lt;D&gt;/);
   assert.match(nos.fxRateio.innerHTML,/E &amp; F/);
+});
+
+
+// Virada de ano. Os fechamentos não são regravados.
+const cxTeste=()=>({
+  cfg:{inicio:{data:'2026-01-01'}},saldos:{},ultimoDia:'2027-01-10',
+  lancs:[
+    ['2026-01-01',1,1000],['2026-01-05',7,-300],['2026-01-09',11,-200],
+    ['2026-01-11',1,5000],['2027-01-01',1,1100],['2027-01-05',7,-300],
+    ['2027-01-08',11,-100],['2027-01-11',1,9000]
+  ].map(([data,k,sinal])=>({data,linha:require('../caixa.js').LINHAS[k-1][0],sinal}))
+});
+function construir(a,period,cx=null){
+  return a.ctx.RadarComparativo.build({M:a.model(period),data:a.dados,match:()=>true,
+    pctCorretor:a.t.motor.pctCorretor,access:!!cx,cx,nucleo:a.ctx.RadarCaixaNucleo});
+}
+test('janeiro preserva dezembro e novembro sem incluir baixas, distratos, exclusões ou mês futuro',()=>{
+  const vs=[...contratos(),vendaComFechamento(),venda('janeiro',[['2027-01-20',80]])];
+  const original=JSON.stringify(vs),a=ambiente(vs,'2027-01-01');
+  const jan=a.model('2027-01'),x=jan.anteriores;
+  assert.equal(x.meses.map(g=>g.k).join(','),'2026-12,2026-11');
+  assert.equal(x.pendente.emp,53.02);
+  assert.equal(x.aConfirmar.emp,35);
+  assert.equal(x.prazo.emp,30);
+  assert.equal(x.atraso.emp,23.02);
+  assert.equal(x.acumulado.emp,cent(53.02+jan.summary.pendente.emp)/100);
+  assert.equal(x.meses[0].pendente.emp,a.model('2026-12').summary.pendente.emp);
+  assert.equal(x.meses[1].pendente.emp,a.model('2026-11').summary.pendente.emp);
+  assert.equal(JSON.stringify(vs),original);
+});
+test('baixa em janeiro sai dos anteriores e entra uma vez em janeiro, pelo dia da baixa',()=>{
+  const s=venda('baixa',[['2026-12-18',110]],{recebimentos:{0:{pago:true,dataPago:'2027-01-01'}}});
+  const a=ambiente([s],'2027-01-02');
+  assert.equal(a.model('2027-01').anteriores.meses.length,0);
+  const v=construir(a,'2027-01');
+  assert.equal(v.selected.left.recebido,55);
+  assert.equal(v.annual.left.bruto,110);
+  assert.equal(construir(a,'2026-12').selected.left.recebido,0);
+});
+test('pendências na tela abrem meses, parcela e fechamento de origem e respeitam corretor',()=>{
+  const a=ambiente([...contratos(),vendaComFechamento(),venda('outra',[['2026-12-01',90]],{corretor:'Outra'})],'2027-01-01');
+  const {t,fx,cr,nos,clicar,mudar}=a,html=()=>nos.fortalExecutivo.innerHTML;
+  t.definirPeriodo('2027-01');fx.desenhar();
+  assert.match(html(),/Dezembro de 2026/);
+  mudar('fxBroker','Outra');
+  clicar({fvOpen:''});clicar({fvMonth:'2026-12'});
+  assert.match(html(),/data-fv-line="0"/);assert.doesNotMatch(html(),/data-fv-line="1"/);
+  let abriu;cr.detalhe=(id,i)=>{abriu=[id,i];};clicar({fvLine:'0'});
+  assert.deepEqual(abriu,['outra',0]);
+  clicar({fvGo:'2026-12'});
+  assert.equal(t.periodo().ano,2026);assert.equal(t.periodo().mes,12);
+  assert.match(nos.fxQueueRows.innerHTML,/Teste outra/);
+});
+test('VGV, comissões geradas, baixas e posições em aberto têm datas independentes',()=>{
+  const vendas=[
+    venda('ano1',[['2026-01-01',100]],{dataVenda:'2026-01-01',dataEntrada:'2026-01-01'}),
+    venda('fora',[['2026-01-02',200]],{dataVenda:'2026-01-02',dataEntrada:'2026-01-02'}),
+    venda('ano2',[['2027-01-03',150]],{dataVenda:'2027-01-01',dataEntrada:'2027-01-01',valorImovel:12000})
+  ];
+  const v=construir(ambiente(vendas,'2027-01-01'),'2027-01'),p=v.selected;
+  assert.equal(p.end,'2027-01-01');assert.equal(p.prev,'2026-01-01');
+  assert.equal(p.left.vgv,12000);assert.equal(p.right.vgv,10000);
+  assert.equal(p.left.gerada,150);assert.equal(p.right.gerada,100);
+  assert.equal(p.left.recebido,0);assert.equal(p.left.aberta,75);
+  assert.equal(p.row(v.metrics.find(d=>d.id==='vgv')).diff.percent,20);
+  assert.equal(p.row(v.metrics.find(d=>d.id==='aberta')).diff,null);
+  assert.equal(v.annual.left.vgv,12000);assert.equal(v.annual.right.vgv,10000);
+  assert.equal(v.months[1].row(v.metrics[0]).x,null);
+});
+test('lucro e despesas usam o mesmo corte de extrato e direção de melhora apropriada',()=>{
+  const cx=cxTeste(),a=ambiente(contratos(),'2027-01-20',cx),v=construir(a,'2027-01',cx);
+  const line=id=>v.selected.row(v.metrics.find(d=>d.id===id));
+  assert.equal(v.selected.cxEnd,'2027-01-10');assert.equal(v.selected.cxPrev,'2026-01-10');
+  assert.equal(line('lb').x,800);assert.equal(line('lb').y,700);
+  assert.equal(line('ll').x,700);assert.equal(line('ll').y,500);
+  assert.equal(line('gastos').x,100);assert.equal(line('gastos').y,200);
+  assert.equal(line('gastos').diff.result,1);assert.equal(line('linha11').diff.percent,-50);
+  assert.equal(line('ll').diff.percent,40);assert.equal(line('ml').diff.percent,null);
+  assert.equal(v.annual.left.ll,700);assert.equal(v.annual.right.ll,500);
+  assert.equal(v.metrics.filter(x=>x.group==='Custos detalhados').length,11);
+});
+test('sem permissão de Caixa, não consulta extrato nem expõe métricas financeiras',()=>{
+  const {c,t,fx,nos,clicar}=ambiente(contratos(),'2027-01-01');
+  c.caixa=()=>{throw Error('consulta de caixa indevida');};
+  t.definirPeriodo('2027-01');fx.desenhar();clicar({exRoute:'indicadores'});
+  const tela=nos.fortalExecutivo.innerHTML;
+  assert.match(tela,/2027 × 2026/);assert.doesNotMatch(tela,/data-fy-metric="ll"|value="linha11"/);
+});
+test('alternar entre mês, acumulado, série anual e filtros de equipe',()=>{
+  const {fx,t,nos,clicar,mudar}=ambiente(contratos(),'2027-01-18',cxTeste());
+  const tela=()=>nos.fortalExecutivo.innerHTML;
+  t.definirPeriodo('2027-01');fx.desenhar();clicar({exRoute:'indicadores'});
+  assert.match(tela(),/data-fy-metric="ll"/);
+  clicar({fyMode:'ano'});assert.match(tela(),/Acumulado anual/);
+  clicar({fyMetric:'gastos'});assert.equal((tela().match(/data-fy-month="/g)||[]).length,12);
+  mudar('fyMetric','vgv');assert.match(tela(),/value="vgv" selected/);
+  clicar({fyMonth:'2027-02'});assert.equal(t.periodo().mes,2);
+  mudar('fxBroker','Equipe A');assert.doesNotMatch(tela(),/data-fy-metric="ll"|value="linha11"/);
+});
+test('sem extrato, lacunas, bases zero e valores negativos não inventam percentuais ou vencedores',()=>{
+  const a=ambiente(contratos(),'2027-04-02'),cx=cxTeste(),d={dir:1,format:'money'};
+  assert.equal(a.ctx.RadarComparativo.compare(1,0,d).percent,null);
+  assert.equal(a.ctx.RadarComparativo.compare(-3,-5,d).percent,null);
+  assert.equal(a.ctx.RadarComparativo.compare(null,20,d),null);
+  cx.ultimoDia='2027-04-01';
+  const v=construir(a,'2027-04',cx),ll=v.metrics.find(d=>d.id==='ll');
+  assert.equal(v.annual.row(ll).diff,null);
+  assert.equal(v.selected.row(ll).x,null);
+  assert.equal(v.annual.gap,true);
+});
+test('fevereiro bissexto limita o dia equivalente e compara meses fechados inteiros',()=>{
+  const v=construir(ambiente(contratos(),'2029-02-28'),'2029-02');
+  assert.equal(v.selected.prev,'2028-02-29');
+  assert.equal(v.annual.prev,'2028-02-29');
+  const u=construir(ambiente(contratos(),'2028-02-15'),'2028-02');
+  assert.equal(u.selected.prev,'2027-02-15');
+});
+
+test('melhor mês considera janeiro anterior inteiro sem inflar a comparação parcial',()=>{
+  const cx=cxTeste(),a=ambiente(contratos(),'2027-01-20',cx),v=construir(a,'2027-01',cx);
+  assert.equal(v.selected.right.ll,500);
+  assert.equal(v.selected.previousFull.ll,5500);
+  a.t.definirPeriodo('2027-01');a.fx.desenhar();a.clicar({exRoute:'indicadores'});a.clicar({fyMetric:'ll'});
+  const s=a.nos.fortalExecutivo.innerHTML;
+  assert.match(s,/Melhor mês de 2026[^]*?Janeiro · R\$\s*5\.500,00/);
+  assert.match(s,/Melhor mês de 2027[^]*?Aguardando mês completo/);
+});
+test('custo por venda e marketing usam apenas vendas até o fim do extrato',()=>{
+  const cx=cxTeste(),a=ambiente([
+    venda('ok',[['2027-01-01',400]],{dataVenda:'2027-01-02'}),
+    venda('tarde',[['2027-01-12',600]],{dataVenda:'2027-01-12'})
+  ],'2027-01-20',cx);
+  const v=construir(a,'2027-01',cx);
+  assert.equal(v.selected.left.ativas,2);assert.equal(v.selected.left.mktVenda,100);
+  assert.equal(v.selected.left.custoVenda,100);assert.equal(v.selected.left.retMkt,2);
+});
+test('pendências sem data, dados de clientes e valores a confirmar permanecem separados',()=>{
+  const a=ambiente([venda('oculto',[['2026-12-18',700]],{cliente:'<nome & teste>',entradaPaga:false,clientePagou:{}}),
+    venda('indefinido',[],{jeito:'financiamento',comissaoManual:500})],'2027-01-01');
+  const m=a.model('2027-01'),x=m.anteriores;
+  assert.equal(x.pendente.emp,0);assert.equal(x.aConfirmar.emp,350);
+  assert.equal(x.meses.length,1);
+  const bloco=a.ctx.RadarComparativo.renderCarry(m,{fvOpen:m.period,fvMonth:'2026-12'});
+  assert.match(bloco,/&lt;nome &amp; teste&gt;/);assert.doesNotMatch(bloco,/<nome & teste>/);
+});
+test('scripts e folhas de estilo estão na mesma versão no Radar e no cache offline',()=>{
+  const sw=ler('sw.js');
+  for(const path of ['comparativo-anual.js','fortal-executivo.js','fortal-executivo.css']){
+    const ref=html.split(path+'?v=')[1].split('"')[0];
+    assert.match(ref,/^[a-f0-9]{10}$/);assert.ok(sw.includes('"./'+path+'?v='+ref+'"'));
+  }
+  assert.ok(html.indexOf('comparativo-anual.js?v=')<html.indexOf('fortal-executivo.js?v='));
 });

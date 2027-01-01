@@ -573,3 +573,99 @@ body.broker #sec-overview > #fortalExecutivo{display:none!important}
 @container (max-width:340px){
  #fxRateio .fr-parte{padding:10px 8px}
 }
+
+
+#fvPast{container-type:inline-size;border-inline-start:4px solid var(--gold);padding:0;overflow:hidden}
+.fv-title,.fv-foot{display:flex;align-items:center;justify-content:space-between;gap:6px 14px;flex-wrap:wrap;padding:14px 18px}
+#fortalExecutivo .fv-title h2{font-size:18px;margin-bottom:4px}
+.fv-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border-block:1px solid var(--line)}
+.fv-val{background:var(--paper);display:grid;align-content:start;grid-template-rows:1fr auto auto;gap:3px;padding:12px 18px;overflow-wrap:anywhere}
+.fv-val strong{font-size:clamp(16px,1.65cqi,23px);letter-spacing:-.4px;line-height:1.25}
+#fvPast small{display:block;font-size:12px;color:var(--mut)}
+#fvPast .fv-val small:first-child{font-size:14px;font-weight:600;color:var(--fg)}
+.fv-total{background:var(--blue-bg);color:var(--blue)}
+.fv-amber{color:var(--amber)}
+.fv-red{color:var(--red)}
+.fv-foot{justify-content:flex-start;color:var(--mut);font-size:13px;padding-block:8px}
+.fv-foot span:last-child{margin-inline-start:auto}
+.fv-month{background:var(--sub);border-top:1px solid var(--line);padding-block:8px}
+#fvPast .fv-parcela{width:100%;display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.fv-parcela span:last-child{text-align:right}
+#fvPast .fv-parcela:hover{background:var(--sub)}
+@container(max-width:730px){
+ .fv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .fv-val,.fv-title,.fv-foot{padding:10px 12px}
+ .fv-foot span:last-child{margin:0}
+ #fvPast .fv-parcela{padding:12px;grid-template-columns:1fr 1fr}
+ .fv-parcela span:first-child{grid-column:1/-1}
+}
+
+
+/* Comparação de resultados por mês, acumulado e ano */
+#fyCompare{container-type:inline-size;scroll-margin-top:16px;padding:0;overflow:hidden}
+#fyCompare .fy-top,#fyCompare .fy-switch,#fyCompare .fy-bar,#fyCompare .fy-best{display:flex;gap:12px;align-items:center}
+#fyCompare .fy-top{justify-content:space-between;padding:18px 20px;flex-wrap:wrap}
+#fyCompare .fy-top h2{font-size:24px;letter-spacing:-.7px}
+#fyCompare .fy-switch{background:var(--sub);border:1px solid var(--line);border-radius:12px;gap:2px;padding:3px}
+#fyCompare .fy-switch button{font-size:14px;min-height:38px;padding:7px 14px;text-align:center;border-radius:9px;color:var(--mut);font-weight:600}
+#fyCompare [data-fy-mode][aria-pressed=true]{background:var(--fg);color:var(--paper)}
+#fyCompare .fy-lead{display:grid;grid-template-columns:minmax(200px,1fr) minmax(275px,1.5fr) minmax(170px,.7fr);align-items:center;background:var(--sub);gap:24px;padding:16px 20px;border-block:1px solid var(--line)}
+#fyCompare .fy-bar+div{margin-top:11px}
+#fyCompare .fy-bar i{height:9px;flex:1;background:var(--line);border-radius:4px;overflow:hidden}
+#fyCompare .fy-bar em{display:block;height:100%;background:var(--blue);border-radius:4px}
+#fyCompare .fy-bar+div em{background:var(--accent)}
+#fyCompare .fy-bar em.fy-neg{background:var(--red)}
+#fyCompare .fy-bar strong{min-width:min(13em,50%);text-align:right;overflow-wrap:anywhere;font-size:15px}
+#fyCompare .fy-bar span,#fyCompare .fy-top small,#fyCompare .fy-note,#fyCompare .fy-caption,#fyCompare .fy-metric,#fyCompare small,#fyCompare .fy-method p{color:var(--mut);font-size:13px}
+#fyCompare .fy-metric{display:block;font-weight:600}
+#fyCompare select{width:100%;height:42px;display:block;font-weight:650;margin:4px 0 6px;color:var(--fg);font-size:15px}
+#fyCompare .fy-winner{border-inline-start:1px solid var(--line);padding-left:18px;overflow-wrap:anywhere}
+#fyCompare .fy-winner>strong{display:block;font-size:16px;margin:0 0 3px}
+#fyCompare .fy-caption{padding:12px 20px}
+#fyCompare .fy-table{overflow-x:auto}
+#fyCompare table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:14px;line-height:1.3;white-space:normal}
+#fyCompare tr>*{border:0;border-top:1px solid var(--line);text-align:right;padding:10px 20px;color:var(--fg);font-weight:550;overflow-wrap:anywhere;background:none}
+#fyCompare th:first-child{width:32%;text-align:left}
+#fyCompare th:last-child{width:26%}
+#fyCompare thead th{color:var(--mut);font-size:13px;background:var(--sub)}
+#fyCompare .fy-active{background:var(--blue-bg)}
+#fyCompare tbody button{font-weight:600;color:var(--blue);font-size:14px;min-height:32px;line-height:1.3}
+#fyCompare tbody button:hover{text-decoration:underline}
+#fyCompare .fy-change,#fyCompare .fy-change small,#fyCompare tbody small{display:block}
+#fyCompare .fy-change small{font-size:12px;font-weight:500;margin-top:2px;color:inherit}
+#fyCompare [data-fy-tone=up]{color:var(--green)}
+#fyCompare [data-fy-tone=down]{color:var(--red)}
+#fyCompare details{padding:0;border-radius:0;border:none;border-top:1px solid var(--line);background:none;margin:0}
+#fyCompare summary{cursor:pointer;padding:14px 20px;font-size:15px;font-weight:650;color:var(--fg)}
+#fyCompare summary small{margin-left:12px;font-weight:400}
+#fyCompare .fy-method p{margin:0 20px 14px;line-height:1.5;font-weight:400}
+#fyCompare .fy-best{padding:16px 20px;border-top:1px solid var(--line);justify-content:space-between;flex-wrap:wrap}
+#fyCompare .fy-best b{display:block;margin-top:3px}
+@container(max-width:830px){
+ #fyCompare .fy-lead{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:14px}
+ #fyCompare .fy-winner{grid-column:1/-1;border:0;padding:0;display:flex;justify-content:space-between;align-items:center}
+ #fyCompare .fy-winner .fy-change{text-align:right}
+ #fyCompare tr>*{padding:10px}
+}
+@container(max-width:650px){
+ #fyCompare .fy-top,#fyCompare .fy-lead,#fyCompare .fy-caption,#fyCompare .fy-best,#fyCompare summary{padding:13px 14px}
+ #fyCompare .fy-switch{width:100%;display:grid;grid-template-columns:1fr 1.2fr 1fr}
+ #fyCompare .fy-switch button{padding-inline:1px;font-size:13px}
+ #fyCompare .fy-lead{grid-template-columns:minmax(0,1fr)}
+ #fyCompare .fy-winner{gap:12px}
+ #fyCompare .fy-winner>strong{font-size:14px}
+ #fyCompare table,#fyCompare thead,#fyCompare tbody{display:block}
+ #fyCompare table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 14px;border-top:1px solid var(--line);align-items:center;gap:5px}
+ #fyCompare table tr>*{border:0;width:100%;padding:0;font-size:14px;text-align:left}
+ #fyCompare tr th:first-child{width:100%;grid-area:1/1}
+ #fyCompare tr>:last-child{width:100%;grid-area:1/2;text-align:right}
+ #fyCompare tr>:nth-child(2){grid-area:2/1}
+ #fyCompare tr>:nth-child(3){grid-area:2/2;text-align:right}
+ #fyCompare thead tr{background:var(--sub)}
+ #fyCompare thead tr th{font-size:13px}
+ #fyCompare tbody tr td:nth-child(2):before,#fyCompare tbody tr td:nth-child(3):before{display:block;color:var(--mut);font-size:12px;content:attr(data-fy-year);font-weight:400}
+ #fyCompare tbody tr td:nth-child(2),#fyCompare tbody tr td:nth-child(3){font-weight:650}
+ #fyCompare .fy-note{font-size:12px}
+ #fyCompare .fy-method p{margin-inline:14px}
+}
+
