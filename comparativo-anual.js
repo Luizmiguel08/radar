@@ -98,18 +98,33 @@ function book({data,M,match,pctCorretor}){
    entradas:fee.some(x=>!(x.s.entrada>0))?null:sum(fee,x=>x.s.entrada),pagas:fee.length};
  };
 }
+// O extrato cobre também dias sem movimento. Unir intervalos antes da leitura
+// permite identificar lacunas dentro do mês mesmo com PDFs sobrepostos.
+function extratos(cfg){
+ const ranges=(Array.isArray(cfg?.importacoes)?cfg.importacoes:[])
+  .filter(r=>date(r?.de)&&date(r.ate)&&r.de<=r.ate).sort((a,b)=>a.de.localeCompare(b.de));
+ const merged=[];
+ for(const {de,ate} of ranges){
+  const prev=merged.at(-1);
+  if(!prev||Date.parse(de)-Date.parse(prev.ate)>86400000)merged.push({de,ate});
+  else if(ate>prev.ate)prev.ate=ate;
+ }
+ return merged;
+}
 // Reutiliza o demonstrativo da empresa. O corte é feito antes da soma.
 function cashReader(cx,nucleo,today){
  if(!cx||!date(cx.ultimoDia)||!Array.isArray(cx.lancs)||!nucleo?.resultado)return null;
  const until=cx.ultimoDia<today?cx.ultimoDia:today;
  const lines=cx.lancs.filter(l=>date(l.data)&&l.data<=until);
  const initial=cx.cfg?.inicio?.data;
- const first=date(initial)?initial:lines.map(l=>l.data).sort()[0];
+ const ranges=extratos(cx.cfg);
+ const first=[date(initial)?initial:null,ranges[0]?.de,lines.map(l=>l.data).sort()[0]].filter(Boolean).sort()[0];
  if(!first)return null;
  function read(start,end){
   if(start>until||end>until||end<first||start>end)return {};
   const included=lines.filter(x=>x.data>=start&&x.data<=end);
-  if(!included.length)return {};
+  const covered=ranges.some(r=>r.de<=start&&end<=r.ate);
+  if(!included.length&&!covered)return {gap:!!ranges.length};
   const r=nucleo.resultado(included,+start.slice(0,4),{},null);
   const val=n=>r.linhas[n-1].total;
   const receita=val(6),lb=val(10),ll=val(22);
@@ -118,7 +133,9 @@ function cashReader(cx,nucleo,today){
    entra:sum(included,x=>Math.max(0,x.sinal)),sai:sum(included,x=>Math.max(0,-x.sinal))};
   for(const x of r.linhas)if(!x.soma&&x.pos<=21)obj['linha'+x.pos]=x.total*(x.pos<5?1:-1)||0;
   obj.pesoCustos=pct(obj.gastos,receita);
-  const gap=r.comMov.slice(+start.slice(5,7)-1,+end.slice(5,7)).includes(false)||first>start;
+  // Em bases antigas sem datas de importação, manter o teste mensal.
+  const gap=ranges.length?!covered:
+    r.comMov.slice(+start.slice(5,7)-1,+end.slice(5,7)).includes(false)||first>start;
   return {obj,gap};
  }
  return {read,first,until};
@@ -159,15 +176,17 @@ function build(input){
    out.retMkt=out.linha11>0&&Number.isFinite(sales.fortal)?round(sales.fortal/out.linha11):null;
   }
   join(left,a,start,cxEnd,end);join(right,b,before,cxPrev,prev);
-  const fullPrev=p+'-'+pad(last(prior,i));
+  // Valor de referência do período anterior, sem afetar os dois cortes da variação.
+  const fullPrev=annual?prior+'-12-31':p+'-'+pad(last(prior,i));
+  const refEnd=cash&&cash.until<fullPrev?cash.until:fullPrev;
   let previousFull=right,previousGap=!!b.gap;
-  if(!annual&&cxPrev!==fullPrev){
+  if(prev!==fullPrev||cxPrev!==refEnd){
    previousFull=read(before,fullPrev);
-   const full=cash?.read(before,fullPrev)||{};
-   join(previousFull,full,before,fullPrev,fullPrev);
+   const full=cash?.read(before,refEnd)||{};
+   join(previousFull,full,before,refEnd,fullPrev);
    previousGap=!!full.gap;
   }
-  return {previousFull,previousGap,currentGap:!!a.gap,k,p,start,before,end,prev,cxEnd,cxPrev,partial,future,gap,left,right,
+  return {previousFull,previousGap,refEnd,fullPrev,currentGap:!!a.gap,k,p,start,before,end,prev,cxEnd,cxPrev,partial,future,gap,left,right,
    row(d){
     const x=left[d.id]??null,y=right[d.id]??null;
     const diff=future||bank(d)&&gap?null:compare(x,y,d);
@@ -197,7 +216,7 @@ function renderCarry(M,ui){
   }).join(''):'';
   return `<div class="fv-title fv-month"><button type="button" class="fx-link" data-fv-go="${g.k}">${label(g.k)}</button>
     <button type="button" class="fx-btn" data-fv-month="${g.k}" aria-expanded="${active}">${active?'Fechar':'Detalhar'} · ${g.linhas.length} ${g.linhas.length===1?'parcela':'parcelas'}</button></div>
-    <div class="fv-grid">${item('A receber',g.pendente)}${item('Em atraso',g.atraso,'fv-red')}${item('No prazo',g.prazo)}${item('A confirmar',g.aConfirmar,'fv-amber')}</div>${lines}`;
+    <div class="fv-grid">${item('A receber · '+g.pendente.n,g.pendente)}${item('Em atraso · '+g.atraso.n,g.atraso,'fv-red')}${item('No prazo · '+g.prazo.n,g.prazo)}${item('A confirmar · '+g.aConfirmar.n,g.aConfirmar,'fv-amber')}</div>${lines}`;
  };
  const last=a.meses[0];
  return `<section class="fx-panel" id="fvPast" aria-label="Pendências de meses anteriores">
@@ -208,7 +227,7 @@ function renderCarry(M,ui){
    ${item('Mês + anteriores',a.acumulado,'fv-total')}${item('A confirmar anterior',a.aConfirmar,'fv-amber')}</div>
   <div class="fv-foot"><button type="button" class="fx-link" data-fv-month="${last.k}">${label(last.k)} · ${br(last.pendente.emp)} a receber</button>
    <span>Anteriores em atraso <b class="fv-red">${br(a.atraso.emp)}</b></span><span>No prazo <b>${br(a.prazo.emp)}</b></span>
-   <span>O total inclui só repasses confirmados.</span></div>
+   <span>${a.pendente.n} ${a.pendente.n===1?'parcela anterior confirmada':'parcelas anteriores confirmadas'}. O total exclui valores a confirmar.</span></div>
   <div id="fvGroups"${shown?'':' hidden'}>${shown?a.meses.map(group).join(''):''}</div></section>`;
 }
 
@@ -243,14 +262,18 @@ function view(input,ui={}){
    const active=monthly?t.k===v.selected.k:m===d;
    const note=stock(m)?'':monthly&&t.future?'A iniciar':bank(m)&&t.gap?'Extrato incompleto':
     monthly&&(t.partial||bank(m)&&t.cxEnd<t.end)?'Parcial':'';
+   const refEnd=bank(m)?t.refEnd:t.fullPrev,compareEnd=bank(m)?t.cxPrev:t.prev;
+   const showRef=monthly&&!stock(m)&&prior<+input.M.today.slice(0,4)&&refEnd!==compareEnd&&
+    Number.isFinite(t.previousFull[m.id])&&(!bank(m)||!t.previousGap);
+   const extra=showRef?`<small>${refEnd===t.fullPrev?'Mês inteiro':'Até '+brDate(refEnd).slice(0,5)} · ${fmt(t.previousFull[m.id],m)}</small>`:'';
    return `<tr${active?' class="fy-active"':''}><th scope="row"><button type="button" ${attr}>${label}</button>${note?`<small>${note}</small>`:''}</th>
-    <td data-fy-year="${year}">${fmt(r.x,m)}</td><td data-fy-year="${prior}">${fmt(r.y,m)}</td><td>${change(r,m)}</td></tr>`;
+    <td data-fy-year="${year}">${fmt(r.x,m)}</td><td data-fy-year="${prior}">${fmt(r.y,m)}${extra}</td><td>${change(r,m)}</td></tr>`;
   }).join('');
   return `<div class="fy-table"><table><thead><tr><th scope="col">${monthly?esc(d.name):'Indicador'}</th><th scope="col">${year}</th><th scope="col">${prior}</th><th scope="col">Diferença</th></tr></thead><tbody>${rows}</tbody></table></div>`;
  }
  function best(side,yr){
   const options=months.filter(t=>{
-   if(side==='previousFull')return yr<input.M.today.slice(0,4)&&(!bank(d)||!t.previousGap)&&Number.isFinite(t.previousFull[d.id]);
+   if(side==='previousFull')return yr<input.M.today.slice(0,4)&&(!bank(d)||!t.previousGap&&t.refEnd===t.fullPrev)&&Number.isFinite(t.previousFull[d.id]);
    const end=t.end;
    const complete=end===end.slice(0,8)+pad(last(yr,+end.slice(5,7)-1));
    return complete&&end<=input.M.today&&(!bank(d)||(!t.currentGap&&end===t.cxEnd))&&Number.isFinite(t[side][d.id]);
@@ -261,6 +284,18 @@ function view(input,ui={}){
   return `<div><small>${d.dir<0?'Menor valor':'Melhor mês'} de ${yr} · meses completos</small><b>${text}</b></div>`;
  }
  const summary=['ll','lb','ml','gastos','vgv','gerada','recebido','aberta'].map(id=>metrics.find(t=>t.id===id)).filter(Boolean);
+ function reference(t,name){
+  const amount=t.previousFull[d.id];
+  if(!Number.isFinite(amount)||stock(d)||prior>=+input.M.today.slice(0,4))return '';
+  const note=!bank(d)?'':t.previousGap?' · extrato incompleto':t.refEnd<t.fullPrev?' · até '+brDate(t.refEnd):'';
+  return `<div><small>${name}${note}</small><b>${fmt(amount,d)}</b></div>`;
+ }
+ const lastSale=d.group==='Vendas'?input.data.sold('').filter(l=>input.match(l)&&date(l.data)&&l.data.startsWith(prior+'-'))
+  .reduce((latest,l)=>l.data>latest?l.data:latest,''):'';
+ const priorLabel='Ano de '+prior+(lastSale?' · última venda em '+brDate(lastSale):'');
+ const ref=year===+input.M.today.slice(0,4)?
+  reference(v.selected,label(v.selected.p))+reference(v.annual,priorLabel):'';
+ const benchmark=ref?`<div class="fy-best" aria-label="Referência do ano anterior"><div><small>Referência de ${prior}</small><b>${esc(d.name)}</b></div>${ref}</div>`:'';
  const detail=mode==='meses'?(d.dir?`<div class="fy-best">${best('left',year)}${best('previousFull',prior)}</div>`:'')+table(months,true):
   table(summary)+groupNames.map(name=>`<details class="fy-block"><summary>${esc(name)}<small>${group(name).length} indicadores</small></summary>${table(group(name))}</details>`).join('');
  const end=bank(d)?p.cxEnd:p.end,prev=bank(d)?p.cxPrev:p.prev;
@@ -268,7 +303,8 @@ function view(input,ui={}){
  const period=stock(d)?'Por mês de origem · posição em '+brDate(input.M.today):
   `${range(p.start,end)} × ${range(p.before,prev)}`;
  const coverage=input.filtered?'Limpe os filtros de corretor e construtora para consultar o Caixa PJ, se tiver acesso.':
-  input.access?v.cash?'Extrato PJ até '+brDate(v.cash)+'.'+(p.gap?' Cobertura incompleta. Comparação de caixa suspensa.':p.cxEnd<p.end?' Valores do caixa comparados até essa data nos dois anos.':''):'Caixa PJ sem extrato disponível.':'';
+  input.access?v.cash?'Extrato PJ até '+brDate(v.cash)+'.'+(p.gap?' Cobertura incompleta. Comparação de caixa suspensa.':
+   v.cash<p.start?' Aguardando extrato do período.':p.cxEnd<p.end?' Valores do caixa comparados até essa data nos dois anos.':''):'Caixa PJ sem extrato disponível.':'';
  const opts=groupNames.map(name=>`<optgroup label="${esc(name)}">${group(name).map(t=>`<option value="${t.id}"${t===d?' selected':''}>${esc(t.name)}</option>`).join('')}</optgroup>`).join('');
  return `<section id="fyCompare" class="fx-panel" aria-label="Comparativo anual">
   <div class="fy-top"><div><small>Comparativo anual</small><h2>${year} × ${prior}</h2></div>
@@ -278,11 +314,12 @@ function view(input,ui={}){
   <div class="fy-bars">${bar(year,row.x)}${bar(prior,row.y)}</div>
   <div class="fy-winner" aria-live="polite"><strong>${title}</strong>${row.diff?change(row,d,false):''}</div></div>
   <div class="fy-caption">${p.future?'Período futuro. ':p.partial?'Período parcial. Mesmo intervalo nos dois anos. ':''}${coverage} O traço indica ausência de base ou de comparação. ${mode==='meses'?'Toque no mês para abrir todos os indicadores.':'Toque no indicador para comparar os 12 meses.'}</div>
-  ${detail}
+  ${benchmark}${detail}
   <details class="fy-method"><summary>Como ler o comparativo</summary>
    <p>VGV segue as vendas do CRM e do Radar, com as que caíram discriminadas. As comissões geradas consideram os contratos ativos. Recebimentos entram pela data da baixa.${v.undated?' Baixas sem data fora da comparação mensal e anual · '+v.undated+'.':''}</p>
    <p>Em aberto mostra o saldo que resta hoje em cada fechamento. Uma baixa retira a parcela dessa lista. Essa posição não reconstitui o saldo histórico. Valores a confirmar ficam separados.</p>
-   ${input.access?'<p>Lucro bruto é a receita de intermediação após repasses. O lucro líquido operacional desconta os custos do Caixa PJ, antes das retiradas dos sócios. Os custos são exibidos como despesas positivas. Menores custos e perdas favorecem o período.</p>':''}
+   <p>A referência mostra o mês selecionado e o ano anterior até o último dado disponível. A variação usa apenas os mesmos períodos nos dois anos.</p>
+   ${input.access?'<p>Lucro bruto é a receita de intermediação após repasses. O lucro líquido operacional desconta os custos do Caixa PJ, antes das retiradas dos sócios. Os custos são exibidos como despesas positivas. Menores custos e perdas favorecem o período. Quando há datas de importação, o Radar confere a cobertura do extrato, inclusive em dias sem movimento. Se faltar um trecho, não indica vencedor.</p>':''}
    <p>Variação em relação ao ano anterior. Bases nulas ou negativas ficam sem percentual. Margens variam em pontos percentuais. O melhor mês considera apenas meses completos com dados, inclusive o mês inteiro do ano anterior quando o atual está em andamento.</p>
   </details></section>`;
 }

@@ -707,3 +707,67 @@ test('scripts e folhas de estilo estão na mesma versão no Radar e no cache off
   }
   assert.ok(html.indexOf('comparativo-anual.js?v=')<html.indexOf('fortal-executivo.js?v='));
 });
+
+test('lacunas dentro de um mês bloqueiam o vencedor e preservam as somas disponíveis',()=>{
+  const a=ambiente(contratos(),'2027-02-01'),cx=cxTeste();
+  cx.ultimoDia='2027-01-31';
+  cx.cfg.importacoes=[{de:'2026-01-01',ate:'2026-12-31'},{de:'2027-01-15',ate:'2027-01-31'}];
+  cx.lancs=cx.lancs.filter(x=>x.data<'2027-01-01');
+  cx.lancs.push({...cx.lancs[0],sinal:12000,data:'2027-01-19'});
+  const check=()=>{
+    const v=construir(a,'2027-01',cx),ll=v.metrics.find(d=>d.id==='ll');
+    assert.equal(v.selected.left.ll,12000);
+    assert.equal(v.selected.row(ll).diff,null);
+    assert.equal(v.annual.row(ll).diff,null);
+    assert.equal(v.selected.currentGap,true);
+  };
+  check();
+  cx.cfg.importacoes.push({de:'2027-01-01',ate:'2027-01-13'});
+  check();
+});
+
+test('extratos contíguos ou sobrepostos cobrem dias sem movimento e não duplicam o acumulado',()=>{
+  const a=ambiente(contratos(),'2027-02-01'),cx=cxTeste();
+  cx.ultimoDia='2027-02-01';
+  cx.cfg.importacoes=[{de:'2027-01-11',ate:'2027-02-01'},{de:'2027-01-01',ate:'2027-01-10'},
+    {de:'2026-01-01',ate:'2026-12-31'},{de:'2027-01-05',ate:'2027-01-07'},null,{de:'2027-02-30',ate:'2027-02-01'}];
+  const before=JSON.stringify(cx),v=construir(a,'2027-02',cx),ll=v.metrics.find(d=>d.id==='ll');
+  assert.equal(v.selected.left.ll,0);
+  assert.equal(v.selected.right.ll,0);
+  assert.equal(v.annual.row(ll).diff.delta,4200);
+  assert.equal(v.annual.gap,false);
+  assert.equal(v.annual.left.ll,9700);
+  assert.equal(JSON.stringify(cx),before);
+});
+
+test('na virada o extrato parcial do ano anterior serve de referência e fica fora do ranking',()=>{
+  const cx=cxTeste();
+  cx.ultimoDia='2026-12-27';
+  cx.cfg.importacoes=[{de:'2026-01-01',ate:cx.ultimoDia}];
+  cx.lancs.push({...cx.lancs[0],sinal:20000,data:'2026-12-15'});
+  const a=ambiente(contratos(),'2027-01-01',cx);
+  const v=construir(a,'2027-01',cx),ll=v.metrics.find(d=>d.id==='ll');
+  assert.equal(v.annual.right.ll,1000);
+  assert.equal(v.annual.previousFull.ll,25500);
+  assert.equal(v.annual.row(ll).diff,null);
+  assert.equal(v.selected.row(ll).x,null);
+  a.t.definirPeriodo('2027-01');a.fx.desenhar();a.clicar({exRoute:'indicadores'});a.clicar({fyMetric:'ll'});
+  const tela=a.nos.fortalExecutivo.innerHTML;
+  assert.match(tela,/Ano de 2026 · até 27\/12\/2026<\/small><b>R\$\s*25\.500,00/);
+  assert.match(tela,/Melhor mês de 2026[^]*?Janeiro · R\$\s*5\.500,00/);
+  assert.match(tela,/Aguardando extrato do período/);
+  assert.match(tela,/Até 27\/12 · R\$\s*20\.000,00/);
+  assert.match(tela,/Mês inteiro · R\$\s*5\.500,00/);
+});
+
+test('referência de vendas separa o mês completo da comparação até hoje e respeita filtros',()=>{
+  const a=ambiente([venda('a',[['2026-01-20',10]],{dataVenda:'2026-01-12',corretor:'Um'}),
+    venda('b',[['2026-12-20',10]],{dataVenda:'2026-12-20',corretor:'Dois'})],'2027-01-01');
+  a.t.definirPeriodo('2027-01');a.fx.desenhar();a.clicar({exRoute:'indicadores'});
+  const tela=()=>a.nos.fortalExecutivo.innerHTML;
+  assert.match(tela(),/Janeiro de 2026<\/small><b>R\$\s*10\.000,00/);
+  assert.match(tela(),/última venda em 20\/12\/2026<\/small><b>R\$\s*20\.000,00/);
+  a.mudar('fxBroker','Um');
+  assert.match(tela(),/última venda em 12\/01\/2026<\/small><b>R\$\s*10\.000,00/);
+  assert.doesNotMatch(tela(),/última venda em 20\/12\/2026/);
+});
